@@ -169,6 +169,13 @@ def apply_warm_theme() -> None:
             text-overflow: unset !important;
         }}
 
+        /* 제목 옆 링크(바로가기) 아이콘 숨김 */
+        [data-testid="stHeaderActionElements"],
+        [data-testid="stHeadingActionElements"],
+        a.stHeadingAnchor {{
+            display: none !important;
+        }}
+
         /* 사진 업로드: 안내 문구와 기본 버튼 글씨(↑ Upload)를 숨기고 '사진 업로드' 한 가지만 남김 */
         div[data-testid="stFileUploader"] [data-testid="stFileUploaderDropzone"] {{
             padding: 0 !important;
@@ -2774,7 +2781,7 @@ if meeting_names:
                             st.rerun()
 
         st.markdown("---")
-        st.write("### 🗓️ 1월 ~ 12월 구원생일 모아보기")
+        st.write(f"### 🗓️ 1월 ~ 12월 구원생일 모아보기 (총 {len(all_birthdays)}명)")
 
         this_year_label = f"{datetime.datetime.now(KST).year}년"
         monthly_groups = {m: [] for m in range(1, 13)}
@@ -2789,8 +2796,11 @@ if meeting_names:
                 month_cols = st.columns(4)
             with month_cols[(m - 1) % 4]:
                 with st.container(border=True):
-                    st.markdown(f"**🌸 {m}월**")
                     entries = sorted(monthly_groups[m], key=lambda x: x[0])
+                    st.markdown(
+                        f"**🌸 {m}월** <span style='font-size:0.8rem; font-weight:600; color:#B0643F;'>({len(entries)}명)</span>",
+                        unsafe_allow_html=True,
+                    )
                     if entries:
                         for d_num, name, memo in entries:
                             year_txt = split_memo(memo)[0]
