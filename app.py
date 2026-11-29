@@ -391,9 +391,36 @@ def _inject_cookie_script(value: str, max_age: int) -> None:
         f"""
         <script>
         try {{
-            var secure = window.parent.location.protocol === 'https:' ? '; Secure' : '';
-            window.parent.document.cookie = "{AUTH_COOKIE}=" + {safe_value}
+            var P = window.parent;
+            var secure = P.location.protocol === 'https:' ? '; Secure' : '';
+            P.document.cookie = "{AUTH_COOKIE}=" + {safe_value}
                 + "; path=/; max-age={max_age}; SameSite=Lax" + secure;
+            // 앱(WebView)처럼 쿠키가 사라지는 환경을 위한 예비 저장소 (쿠키가 없을 때 아래 복구 스크립트가 사용)
+            try {{
+                if ({safe_value}) {{ P.localStorage.setItem("{AUTH_COOKIE}", {safe_value}); P.sessionStorage.removeItem("att_reload"); }}
+                else {{ P.localStorage.removeItem("{AUTH_COOKIE}"); }}
+            }} catch (e2) {{}}
+        }} catch (e) {{}}
+        </script>
+        """,
+        height=0,
+    )
+
+
+def _restore_cookie_from_storage() -> None:
+    """쿠키는 없는데 예비 저장소에 로그인 정보가 있으면 쿠키로 되살리고 한 번만 새로고침합니다."""
+    components.html(
+        f"""
+        <script>
+        try {{
+            var P = window.parent;
+            var tok = P.localStorage.getItem("{AUTH_COOKIE}") || "";
+            if (tok && P.document.cookie.indexOf("{AUTH_COOKIE}=") < 0 && !P.sessionStorage.getItem("att_reload")) {{
+                P.sessionStorage.setItem("att_reload", "1");
+                var secure = P.location.protocol === 'https:' ? '; Secure' : '';
+                P.document.cookie = "{AUTH_COOKIE}=" + tok + "; path=/; max-age={AUTH_DAYS * 86400}; SameSite=Lax" + secure;
+                P.location.reload();
+            }}
         }} catch (e) {{}}
         </script>
         """,
@@ -431,6 +458,8 @@ def render_login_screen() -> None:
         if _verify_auth_token(_read_auth_cookie(), str(expected_user), str(expected_pass)):
             st.session_state["logged_in"] = True
             st.rerun()
+        if not _read_auth_cookie():
+            _restore_cookie_from_storage()
 
     _, center_col, _ = st.columns([1, 2, 1])
     with center_col:
