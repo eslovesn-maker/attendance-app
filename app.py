@@ -1012,6 +1012,255 @@ def delete_photo_record(photo_row: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 월간일정 사진 (모임과 무관, 회계연도별 12장)
+# ---------------------------------------------------------------------------
+MONTHLY_FOLDER = "monthly"
+
+
+def monthly_folder(fy: int) -> str:
+    return f"{MONTHLY_FOLDER}/{fy}"
+
+
+def month_year(fy: int, month: int) -> int:
+    """회계연도 fy 안에서 month 월이 속한 달력 연도 (12월 시작이면 12월은 전년도)."""
+    return fy - 1 if (FISCAL_START_MONTH > 1 and month >= FISCAL_START_MONTH) else fy
+
+
+def current_fiscal_year() -> int:
+    today = datetime.datetime.now(KST)
+    return today.year + (1 if (FISCAL_START_MONTH > 1 and today.month >= FISCAL_START_MONTH) else 0)
+
+
+@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+def _fetch_monthly_photos(fy: int) -> dict:
+    """{월: 사진 주소}. 같은 달에 파일이 여러 개면 가장 최근 것만 사용합니다."""
+    folder = monthly_folder(fy)
+    items = supabase.storage.from_(PHOTO_BUCKET).list(folder) or []
+    best: dict = {}
+    for it in items:
+        name = it.get("name") or ""
+        found = re.match(r"(\d{2})-", name)
+        if not found:
+            continue
+        stamp = str(it.get("created_at") or it.get("updated_at") or "")
+        month = int(found.group(1))
+        if month not in best or stamp > best[month][0]:
+            best[month] = (stamp, name)
+    return {
+        month: supabase.storage.from_(PHOTO_BUCKET).get_public_url(f"{folder}/{name}")
+        for month, (_, name) in best.items()
+    }
+
+
+def load_monthly_photos(fy: int) -> dict:
+    return safe_call(_fetch_monthly_photos, {}, "월간일정 사진을 불러오지 못했습니다", fy)
+
+
+def _prepare_schedule_image(raw: bytes) -> tuple[bytes, str, str]:
+    """긴 변 2200px 이하 JPEG 로 줄여 저장 용량과 로딩 시간을 아낍니다. (실패하면 원본 그대로)"""
+    try:
+        import io
+        from PIL import Image, ImageOps
+
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            bg.paste(img, mask=img.split()[-1])
+            img = bg
+        else:
+            img = img.convert("RGB")
+        img.thumbnail((2200, 2200))
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=88, optimize=True)
+        return out.getvalue(), "jpg", "image/jpeg"
+    except Exception:
+        return raw, "png", "image/png"
+
+
+def _month_files(fy: int, month: int) -> list:
+    folder = monthly_folder(fy)
+    items = supabase.storage.from_(PHOTO_BUCKET).list(folder) or []
+    return [f"{folder}/{it['name']}" for it in items if str(it.get("name", "")).startswith(f"{month:02d}-")]
+
+
+def save_monthly_photo(fy: int, month: int, uploaded_file) -> None:
+    data, ext, ctype = _prepare_schedule_image(uploaded_file.getvalue())
+    old_paths = _month_files(fy, month)
+    new_path = f"{monthly_folder(fy)}/{month:02d}-{uuid.uuid4().hex[:8]}.{ext}"
+    supabase.storage.from_(PHOTO_BUCKET).upload(
+        path=new_path, file=data, file_options={"content-type": ctype, "upsert": "false"}
+    )
+    if old_paths:  # 새 사진이 올라간 뒤에만 이전 사진 삭제 (실패해도 새 사진은 유지)
+        try:
+            supabase.storage.from_(PHOTO_BUCKET).remove(old_paths)
+        except Exception:
+            pass
+    clear_cache()
+
+
+def delete_monthly_photo(fy: int, month: int) -> None:
+    paths = _month_files(fy, month)
+    if paths:
+        supabase.storage.from_(PHOTO_BUCKET).remove(paths)
+    clear_cache()
+
+
+LIGHTBOX_JS = """
+<script>
+(function () {
+  var P;
+  try { P = window.parent; P.document; } catch (e) { return; }
+  if (P.__mpLightboxStop) { try { P.__mpLightboxStop(); } catch (e) {} }
+  var doc = P.document;
+  var overlay = null, imgEl, capEl, cntEl;
+  var list = [], idx = 0;
+  var scale = 1, tx = 0, ty = 0;
+  var sx = 0, sy = 0, st0 = 0, lastTap = 0, pinch0 = 0, pinchScale = 1, panning = false, px = 0, py = 0;
+
+  function apply() {
+    imgEl.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+  }
+  function resetZoom() { scale = 1; tx = 0; ty = 0; apply(); }
+  function show(i) {
+    if (!list.length) return;
+    idx = (i + list.length) % list.length;
+    var t = list[idx];
+    imgEl.src = t.getAttribute('data-full') || t.src;
+    capEl.textContent = t.getAttribute('data-label') || '';
+    cntEl.textContent = (idx + 1) + ' / ' + list.length;
+    resetZoom();
+  }
+  function build() {
+    overlay = doc.createElement('div');
+    overlay.className = 'mp-lightbox';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.94);' +
+      'display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;';
+    overlay.innerHTML =
+      '<img class="mp-lb-img" alt="" style="max-width:100vw;max-height:100vh;object-fit:contain;transform-origin:center center;transition:transform .08s;" draggable="false">' +
+      '<button class="mp-lb-close" aria-label="닫기" style="position:absolute;top:14px;right:14px;width:46px;height:46px;border-radius:50%;border:none;background:rgba(255,255,255,.2);color:#fff;font-size:26px;line-height:46px;padding:0;cursor:pointer;">✕</button>' +
+      '<button class="mp-lb-prev" aria-label="이전" style="position:absolute;left:10px;top:50%;margin-top:-28px;width:48px;height:56px;border:none;border-radius:12px;background:rgba(255,255,255,.18);color:#fff;font-size:30px;padding:0;cursor:pointer;">‹</button>' +
+      '<button class="mp-lb-next" aria-label="다음" style="position:absolute;right:10px;top:50%;margin-top:-28px;width:48px;height:56px;border:none;border-radius:12px;background:rgba(255,255,255,.18);color:#fff;font-size:30px;padding:0;cursor:pointer;">›</button>' +
+      '<div style="position:absolute;left:0;right:0;bottom:16px;text-align:center;color:#fff;font:600 15px sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;"><span class="mp-lb-cap"></span> &nbsp;<span class="mp-lb-cnt" style="opacity:.7;font-weight:400;"></span></div>';
+    doc.body.appendChild(overlay);
+    imgEl = overlay.querySelector('.mp-lb-img');
+    capEl = overlay.querySelector('.mp-lb-cap');
+    cntEl = overlay.querySelector('.mp-lb-cnt');
+    overlay.querySelector('.mp-lb-close').addEventListener('click', function (e) { e.stopPropagation(); close(); });
+    overlay.querySelector('.mp-lb-prev').addEventListener('click', function (e) { e.stopPropagation(); show(idx - 1); });
+    overlay.querySelector('.mp-lb-next').addEventListener('click', function (e) { e.stopPropagation(); show(idx + 1); });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay && scale === 1) close(); });
+    overlay.addEventListener('touchstart', onTouchStart, { passive: true });
+    overlay.addEventListener('touchmove', onTouchMove, { passive: false });
+    overlay.addEventListener('touchend', onTouchEnd, { passive: true });
+    overlay.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      scale = Math.min(5, Math.max(1, scale * (e.deltaY < 0 ? 1.15 : 0.87)));
+      if (scale === 1) { tx = 0; ty = 0; }
+      apply();
+    }, { passive: false });
+  }
+  function dist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+  function onTouchStart(e) {
+    if (e.touches.length === 2) { pinch0 = dist(e.touches); pinchScale = scale; panning = false; return; }
+    var t = e.touches[0];
+    sx = t.clientX; sy = t.clientY; st0 = Date.now();
+    px = tx; py = ty; panning = scale > 1;
+  }
+  function onTouchMove(e) {
+    e.preventDefault();
+    if (e.touches.length === 2 && pinch0) {
+      scale = Math.min(5, Math.max(1, pinchScale * dist(e.touches) / pinch0));
+      if (scale === 1) { tx = 0; ty = 0; }
+      apply();
+    } else if (panning && e.touches.length === 1) {
+      tx = px + (e.touches[0].clientX - sx);
+      ty = py + (e.touches[0].clientY - sy);
+      apply();
+    }
+  }
+  function onTouchEnd(e) {
+    if (e.touches.length > 0) return;
+    pinch0 = 0;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - sx, dy = t.clientY - sy;
+    var quick = Date.now() - st0 < 600;
+    if (scale === 1 && quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      show(dx < 0 ? idx + 1 : idx - 1);            // 좌우로 밀어 이전/다음 달
+      return;
+    }
+    if (scale === 1 && quick && dy > 110 && Math.abs(dy) > Math.abs(dx) * 1.5) { close(); return; }  // 아래로 밀면 닫기
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {   // 두 번 탭: 확대/원래대로
+      var now = Date.now();
+      if (now - lastTap < 320) { if (scale > 1) resetZoom(); else { scale = 2.5; tx = 0; ty = 0; apply(); } lastTap = 0; }
+      else lastTap = now;
+    }
+  }
+  function close() {
+    if (overlay) { overlay.remove(); overlay = null; }
+    doc.body.style.overflow = doc.__mpPrevOverflow || '';
+  }
+  function onKey(e) {
+    if (!overlay) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowRight') show(idx + 1);
+    else if (e.key === 'ArrowLeft') show(idx - 1);
+  }
+  function onClick(e) {
+    var t = e.target && e.target.closest ? e.target.closest('img.mp-thumb') : null;
+    if (!t) return;
+    list = Array.prototype.slice.call(doc.querySelectorAll('img.mp-thumb'));
+    if (!list.length) return;
+    if (!overlay) build();
+    doc.__mpPrevOverflow = doc.body.style.overflow;
+    doc.body.style.overflow = 'hidden';
+    show(list.indexOf(t));
+  }
+  doc.addEventListener('click', onClick, true);
+  doc.addEventListener('keydown', onKey, true);
+  P.__mpLightboxStop = function () {
+    doc.removeEventListener('click', onClick, true);
+    doc.removeEventListener('keydown', onKey, true);
+    close();
+  };
+})();
+</script>
+"""
+
+
+def render_monthly_grid(photos: dict, fy: int) -> None:
+    """12개 달(회계연도 순서)을 사진 카드로 보여 줍니다. 사진을 누르면 전체 화면(라이트박스)."""
+    cards = []
+    for month in FISCAL_MONTH_ORDER:
+        label = f"{month_year(fy, month)}.{month:02d}"
+        url = photos.get(month)
+        if url:
+            body = (
+                f"<img class='mp-thumb' src='{html.escape(url, quote=True)}' data-full='{html.escape(url, quote=True)}' "
+                f"data-label='{label}' alt='{label}' loading='lazy'>"
+            )
+        else:
+            body = "<div class='mp-empty'>사진 없음</div>"
+        cards.append(f"<figure class='mp-item'>{body}<figcaption>{month}월</figcaption></figure>")
+    st.markdown(
+        """
+<style>
+.mp-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap:12px; margin:6px 0 4px; }
+.mp-item { margin:0; text-align:center; }
+.mp-item img.mp-thumb, .mp-item .mp-empty { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; display:block;
+  border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); }
+.mp-item img.mp-thumb { cursor:zoom-in; }
+.mp-item .mp-empty { display:flex; align-items:center; justify-content:center; color:#B9AC9D; font-size:.8rem; border-style:dashed; }
+.mp-item figcaption { margin-top:5px; font-weight:700; font-size:.9rem; color:#5C4A3A; }
+</style>
+<div class="mp-grid">"""
+        + "".join(cards)
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------------------------
 # 통계
 # ---------------------------------------------------------------------------
 # 우리 교회 한 해: 12월에 시작해 이듬해 11월에 마무리
@@ -1277,6 +1526,101 @@ def render_tp_chart(tp_trend_df: pd.DataFrame) -> None:
 
 def to_csv_bytes(df: pd.DataFrame) -> bytes:
     return df.to_csv(index=False).encode("utf-8-sig")
+
+
+def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
+    """추가 설치 없이 엑셀(.xlsx) 파일을 만듭니다. 머리글은 굵게, 열 너비는 내용에 맞춤."""
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    def col_letter(i: int) -> str:
+        out = ""
+        i += 1
+        while i:
+            i, r = divmod(i - 1, 26)
+            out = chr(65 + r) + out
+        return out
+
+    def cell(ref: str, value, style: int = 0) -> str:
+        if value is None or (isinstance(value, float) and pd.isna(value)) or value == "":
+            return f'<c r="{ref}" s="{style}"/>'
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return f'<c r="{ref}" s="{style}"><v>{value}</v></c>'
+        return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{escape(str(value))}</t></is></c>'
+
+    headers = [str(c) for c in df.columns]
+    rows_xml = ['<row r="1">' + "".join(cell(f"{col_letter(i)}1", h, 1) for i, h in enumerate(headers)) + "</row>"]
+    widths = [max(6, len(h) * 2 + 2) for h in headers]
+    for r_idx, row in enumerate(df.itertuples(index=False), start=2):
+        cells = []
+        for c_idx, value in enumerate(row):
+            cells.append(cell(f"{col_letter(c_idx)}{r_idx}", value))
+            text = str(value) if value is not None else ""
+            width = sum(2 if ord(ch) > 127 else 1 for ch in text) + 2
+            widths[c_idx] = min(max(widths[c_idx], width), 50)
+        rows_xml.append(f'<row r="{r_idx}">' + "".join(cells) + "</row>")
+    cols_xml = "".join(
+        f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)
+    )
+    sheet = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+        f"<cols>{cols_xml}</cols><sheetData>{''.join(rows_xml)}</sheetData></worksheet>"
+    )
+    styles = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>'
+        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFFDE8D7"/><bgColor indexed="64"/></patternFill></fill></fills>'
+        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+        "</styleSheet>"
+    )
+    safe_name = escape(re.sub(r"[\\/*?:\[\]]", "", sheet_name)[:31] or "Sheet1")
+    workbook = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<sheets><sheet name="{safe_name}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        "</Types>"
+    )
+    root_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    wb_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", content_types)
+        z.writestr("_rels/.rels", root_rels)
+        z.writestr("xl/workbook.xml", workbook)
+        z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        z.writestr("xl/worksheets/sheet1.xml", sheet)
+        z.writestr("xl/styles.xml", styles)
+    return buf.getvalue()
 
 
 def render_birthday_alerts(all_birthdays: list[dict], alert_days: int = 7) -> None:
@@ -1600,7 +1944,7 @@ SWIPE_TABS_JS = """
   var STOP_AT = '[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main,.main';
   var NO_SWIPE = 'input,textarea,select,[role="slider"],[data-baseweb="slider"],' +
     '[data-testid="stDataFrame"],[data-baseweb="tab-list"],[role="tablist"],[data-testid="stSidebar"],' +
-    'canvas,[data-baseweb="popover"],[role="listbox"],[data-testid="stDialog"]';
+    'canvas,[data-baseweb="popover"],[role="listbox"],[data-testid="stDialog"],.mp-lightbox';
   // 버전에 따라 탭이 button 이거나 div 입니다. role 로 찾으면 둘 다 잡힙니다.
   var TAB_SEL = '[role="tablist"] [role="tab"], [data-baseweb="tab-list"] [role="tab"]';
 
@@ -1924,8 +2268,8 @@ if meeting_names:
     st.title(f"🌻 {selected_meeting} 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
 
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["📝 출석 체크 및 사진", "📈 연간 출석 현황 및 추이", "🎂 구원생일", "👥 전체 인원"]
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+        ["📝 출석 체크 및 사진", "📈 연간 출석 현황 및 추이", "🎂 구원생일", "👥 전체 인원", "📅 월간일정"]
     )
     components.html(SWIPE_TABS_JS, height=0)  # 좌우 스와이프로 탭 이동 (+ 전환 애니메이션)
 
@@ -2108,6 +2452,19 @@ if meeting_names:
             status_options = ["O", "△", "X"]
             salvation_map = {r["member_name"]: (r["birthday"], r["memo"]) for r in all_birthdays}
 
+            # 순번: 불참(X)한 사람은 뒤로. 이미 기록된 날짜는 그날의 불참자, 새 날짜는 바로 전 모임의 불참자 기준
+            if has_existing:
+                order_status = existing_status_map
+            else:
+                order_status = {}
+                if not df.empty:
+                    earlier = df[df["날짜"].astype(str) < date_str]
+                    if not earlier.empty:
+                        last_day = earlier["날짜"].astype(str).max()
+                        prev_rows = earlier[earlier["날짜"].astype(str) == last_day]
+                        order_status = {str(r["이름"]): r["출석상태"] for _, r in prev_rows.iterrows()}
+            ordered_members = sorted(member_list, key=lambda m: 1 if order_status.get(m) == "X" else 0)  # 같은 그룹 안에서는 원래 순서 유지
+
             # 쿠폰 계산 기준: 구원생일 쿠폰=그 해에 한 번, 성경읽기 쿠폰=2개월 구간에 한 번
             ref_date = datetime.date.fromisoformat(date_str)
             bible_first, bible_last = bible_period(ref_date)
@@ -2167,7 +2524,7 @@ if meeting_names:
                         with h_p:
                             st.markdown(header_grid(["기도부탁"]), unsafe_allow_html=True)
 
-                for member in member_list:
+                for order_no, member in enumerate(ordered_members, start=1):
                     radio_key = f"radio_{selected_meeting}_{date_str}_{member}"
                     testimony_key = f"testimony_{selected_meeting}_{date_str}_{member}"
                     prayer_key = f"prayer_{selected_meeting}_{date_str}_{member}"
@@ -2231,6 +2588,7 @@ if meeting_names:
                                 "align-items:center; text-align:center; "
                                 "min-height:40px; line-height:1.25; word-break:keep-all;'>"
                                 "<div style='font-weight:700; font-size:0.9rem;'>"
+                                f"<span style='color:#B0643F; font-weight:800;'>{order_no}</span> "
                                 f"🍃 {html.escape(member_label(member))}</div>"
                                 "<div style='font-size:0.74rem; color:#8A7A6C; margin:2px 0 0 0;'>"
                                 f"{sal_html}</div>"
@@ -2453,6 +2811,29 @@ if meeting_names:
 
         if all_birthdays:
             st.markdown("---")
+            export_rows = []
+            for r in sorted(all_birthdays, key=lambda r: (r["birthday"], r["member_name"])):
+                m_num, d_num = map(int, r["birthday"].split("-"))
+                year_txt = extract_year(r["memo"])
+                export_rows.append(
+                    {
+                        "이름": r["member_name"],
+                        "나이": calc_age(master_years.get(r["member_name"])) or "",
+                        "구원생일": format_salvation_date(r["birthday"], r["memo"]),
+                        "구원 연도": int(year_txt) if year_txt else "",
+                        "월": m_num,
+                        "일": d_num,
+                        f"{GIFT_ICON} 올해 쿠폰": "전달 완료" if gift_given_this_year(r["memo"]) else "",
+                    }
+                )
+            export_df = pd.DataFrame(export_rows)
+            st.download_button(
+                label="📥 구원생일 엑셀 다운로드",
+                data=to_xlsx_bytes(export_df, "구원생일"),
+                file_name=f"구원생일_{datetime.datetime.now(KST).strftime('%Y%m%d')}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_bday_xlsx",
+            )
             with st.expander("📋 등록된 전체 구원생일 목록 및 삭제"):
                 list_df = pd.DataFrame(
                     [
@@ -2637,6 +3018,66 @@ if meeting_names:
                                 st.rerun()
             else:
                 st.info("아직 등록된 인원이 없습니다. 위에서 이름을 추가해 주세요.")
+    with tab5:
+        st.subheader("📅 월간일정")
+        components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
+
+        this_fy = current_fiscal_year()
+        today_kst = datetime.datetime.now(KST)
+        # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
+        default_fy = this_fy + (1 if (FISCAL_START_MONTH > 1 and today_kst.month == FISCAL_START_MONTH - 1) else 0)
+        fy_options = [this_fy - 1, this_fy, this_fy + 1, this_fy + 2]
+        fy_pick = st.selectbox(
+            "연도 선택",
+            fy_options,
+            index=fy_options.index(default_fy),
+            format_func=lambda y: fiscal_year_label(y, with_range=True),
+            key="monthly_fy",
+        )
+        st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음 달로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
+
+        month_photos = load_monthly_photos(fy_pick)
+        render_monthly_grid(month_photos, fy_pick)
+
+        with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
+            pick_month = st.selectbox(
+                "달 선택",
+                FISCAL_MONTH_ORDER,
+                format_func=lambda m: f"{month_year(fy_pick, m)}년 {m}월" + ("  ✅ 등록됨" if m in month_photos else ""),
+                key=f"monthly_month_{fy_pick}",
+            )
+            up = st.file_uploader(
+                "월간일정 사진 선택 (한 장)",
+                type=["png", "jpg", "jpeg", "webp"],
+                accept_multiple_files=False,
+                key=f"monthly_up_{fy_pick}_{pick_month}",
+            )
+            btn_save_col, btn_del_col = st.columns(2)
+            with btn_save_col:
+                if st.button("💾 사진 저장", key=f"monthly_save_{fy_pick}_{pick_month}"):
+                    if up is None:
+                        st.warning("먼저 사진을 선택해 주세요.")
+                    else:
+                        monthly_saved = False
+                        try:
+                            save_monthly_photo(fy_pick, pick_month, up)
+                            monthly_saved = True
+                        except Exception as e:
+                            st.error(f"사진을 저장하지 못했습니다: {e}")
+                        if monthly_saved:
+                            st.success(f"{pick_month}월 일정 사진을 저장했습니다.")
+                            st.rerun()
+            with btn_del_col:
+                if pick_month in month_photos and st.button("🗑️ 이 달 사진 삭제", key=f"monthly_del_{fy_pick}_{pick_month}"):
+                    monthly_deleted = False
+                    try:
+                        delete_monthly_photo(fy_pick, pick_month)
+                        monthly_deleted = True
+                    except Exception as e:
+                        st.error(f"사진을 삭제하지 못했습니다: {e}")
+                    if monthly_deleted:
+                        st.success(f"{pick_month}월 일정 사진을 삭제했습니다.")
+                        st.rerun()
 else:
     st.title("🌻 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
