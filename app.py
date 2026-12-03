@@ -1742,6 +1742,44 @@ def render_birthday_alerts(all_birthdays: list[dict], alert_days: int = 7) -> No
         st.info(f"🎈 **다가오는 구원생일({alert_days}일 이내):** {items_text}")
 
 
+SIDEBAR_AUTOHIDE_SEC = 20  # 사이드바를 마지막으로 만진 뒤 이 시간(초)이 지나면 자동으로 접힘
+SIDEBAR_AUTOHIDE_JS = """
+<script>
+(function () {
+  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  if (P.__sbAutoStop) { try { P.__sbAutoStop(); } catch (e) {} }
+  var doc = P.document, SEC = __SEC__, timer = null;
+  function sidebar() { return doc.querySelector('[data-testid="stSidebar"]'); }
+  function isOpen() {
+    var sb = sidebar();
+    return !!sb && sb.getAttribute('aria-expanded') !== 'false' && sb.getBoundingClientRect().width > 50;
+  }
+  function collapse() {
+    timer = null;
+    if (!isOpen()) return;
+    var sb = sidebar();
+    var btn = sb.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+              sb.querySelector('[data-testid="stSidebarHeader"] button') ||
+              doc.querySelector('[data-testid="stSidebarCollapseButton"] button');
+    if (btn) btn.click();
+  }
+  function arm() { clearTimeout(timer); timer = setTimeout(collapse, SEC * 1000); }
+  var ev = ['touchstart', 'mousedown', 'keydown', 'input', 'scroll'];
+  function onAct(e) {
+    var sb = sidebar();
+    if (sb && e.target && sb.contains(e.target)) arm();  // 사이드바를 쓰는 동안만 시간 연장
+  }
+  ev.forEach(function (n) { doc.addEventListener(n, onAct, true); });
+  arm();
+  var poll = setInterval(function () { if (isOpen() && !timer) arm(); }, 3000);
+  P.__sbAutoStop = function () {
+    clearTimeout(timer); clearInterval(poll);
+    ev.forEach(function (n) { doc.removeEventListener(n, onAct, true); });
+  };
+})();
+</script>
+""".replace("__SEC__", str(SIDEBAR_AUTOHIDE_SEC))
+
 ABSENT_ALERT_STREAK = 2  # 최근 모임부터 이 횟수 이상 연속 불참하면 알림
 
 
@@ -2415,6 +2453,7 @@ if meeting_names:
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         ["📝 출석 체크 및 사진", "📈 연간 출석 현황 및 추이", "🎂 구원생일", "👥 전체 인원", "📅 월간일정"]
     )
+    components.html(SIDEBAR_AUTOHIDE_JS, height=0)  # 일정 시간 뒤 사이드바 자동 접힘
     components.html(SWIPE_TABS_JS, height=0)  # 좌우 스와이프로 탭 이동 (+ 전환 애니메이션)
 
     with tab1:
