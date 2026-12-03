@@ -1588,7 +1588,12 @@ def to_csv_bytes(df: pd.DataFrame) -> bytes:
 
 
 def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
-    """추가 설치 없이 엑셀(.xlsx) 파일을 만듭니다. 머리글은 굵게, 열 너비는 내용에 맞춤."""
+    """한 시트짜리 엑셀(.xlsx)"""
+    return to_xlsx_multi([(sheet_name, df)])
+
+
+def to_xlsx_multi(sheets: list) -> bytes:
+    """추가 설치 없이 여러 시트의 엑셀(.xlsx)을 만듭니다. sheets=[(시트이름, DataFrame), ...]"""
     import io
     import zipfile
     from xml.sax.saxutils import escape
@@ -1608,26 +1613,28 @@ def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
             return f'<c r="{ref}" s="{style}"><v>{value}</v></c>'
         return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{escape(str(value))}</t></is></c>'
 
-    headers = [str(c) for c in df.columns]
-    rows_xml = ['<row r="1">' + "".join(cell(f"{col_letter(i)}1", h, 1) for i, h in enumerate(headers)) + "</row>"]
-    widths = [max(6, len(h) * 2 + 2) for h in headers]
-    for r_idx, row in enumerate(df.itertuples(index=False), start=2):
-        cells = []
-        for c_idx, value in enumerate(row):
-            cells.append(cell(f"{col_letter(c_idx)}{r_idx}", value))
-            text = str(value) if value is not None else ""
-            width = sum(2 if ord(ch) > 127 else 1 for ch in text) + 2
-            widths[c_idx] = min(max(widths[c_idx], width), 50)
-        rows_xml.append(f'<row r="{r_idx}">' + "".join(cells) + "</row>")
-    cols_xml = "".join(
-        f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)
-    )
-    sheet = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-        f"<cols>{cols_xml}</cols><sheetData>{''.join(rows_xml)}</sheetData></worksheet>"
-    )
+    def build_sheet(df: pd.DataFrame) -> str:
+        headers = [str(c) for c in df.columns]
+        rows_xml = ['<row r="1">' + "".join(cell(f"{col_letter(i)}1", h, 1) for i, h in enumerate(headers)) + "</row>"]
+        widths = [max(6, len(h) * 2 + 2) for h in headers]
+        for r_idx, row in enumerate(df.itertuples(index=False), start=2):
+            cells = []
+            for c_idx, value in enumerate(row):
+                cells.append(cell(f"{col_letter(c_idx)}{r_idx}", value))
+                text = str(value) if value is not None else ""
+                width = sum(2 if ord(ch) > 127 else 1 for ch in text) + 2
+                widths[c_idx] = min(max(widths[c_idx], width), 50)
+            rows_xml.append(f'<row r="{r_idx}">' + "".join(cells) + "</row>")
+        cols_xml = "".join(
+            f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)
+        )
+        return (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            f"<cols>{cols_xml}</cols><sheetData>{''.join(rows_xml)}</sheetData></worksheet>"
+        )
+
     styles = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -1641,12 +1648,29 @@ def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
         '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
         "</styleSheet>"
     )
-    safe_name = escape(re.sub(r"[\\/*?:\[\]]", "", sheet_name)[:31] or "Sheet1")
+    used = set()
+    sheet_tags, ct_over, rel_items, sheet_xmls = [], [], [], []
+    for i, (name, df) in enumerate(sheets, start=1):
+        base = re.sub(r"[\\/*?:\[\]]", "", str(name))[:28] or f"Sheet{i}"
+        nm, k = base, 2
+        while nm in used:
+            nm = f"{base}{k}"
+            k += 1
+        used.add(nm)
+        sheet_tags.append(f'<sheet name="{escape(nm)}" sheetId="{i}" r:id="rId{i}"/>')
+        ct_over.append(
+            f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        )
+        rel_items.append(
+            f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>'
+        )
+        sheet_xmls.append(build_sheet(df))
+    n = len(sheets)
     workbook = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        f'<sheets><sheet name="{safe_name}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        f'<sheets>{"".join(sheet_tags)}</sheets></workbook>'
     )
     content_types = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1654,8 +1678,8 @@ def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        + "".join(ct_over)
+        + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
         "</Types>"
     )
     root_rels = (
@@ -1667,8 +1691,8 @@ def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
     wb_rels = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        + "".join(rel_items)
+        + f'<Relationship Id="rId{n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
         "</Relationships>"
     )
     buf = io.BytesIO()
@@ -1677,7 +1701,8 @@ def to_xlsx_bytes(df: pd.DataFrame, sheet_name: str = "Sheet1") -> bytes:
         z.writestr("_rels/.rels", root_rels)
         z.writestr("xl/workbook.xml", workbook)
         z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
-        z.writestr("xl/worksheets/sheet1.xml", sheet)
+        for i, sx in enumerate(sheet_xmls, start=1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", sx)
         z.writestr("xl/styles.xml", styles)
     return buf.getvalue()
 
@@ -1715,6 +1740,65 @@ def render_birthday_alerts(all_birthdays: list[dict], alert_days: int = 7) -> No
     if upcoming_list:
         items_text = " | ".join(f"{lbl} (D-{diff})" for diff, lbl in upcoming_list)
         st.info(f"🎈 **다가오는 구원생일({alert_days}일 이내):** {items_text}")
+
+
+ABSENT_ALERT_STREAK = 2  # 최근 모임부터 이 횟수 이상 연속 불참하면 알림
+
+
+def consecutive_absences(df: pd.DataFrame, members: list, min_streak: int = ABSENT_ALERT_STREAK) -> list:
+    """[(이름, 연속 불참 횟수)] 최근 모임부터 거꾸로 센 연속 불참 (많은 순)."""
+    if df.empty:
+        return []
+    dates = sorted(df["날짜"].astype(str).unique())
+    status = {(str(r["이름"]), str(r["날짜"])): r["출석상태"] for _, r in df.iterrows()}
+    out = []
+    for m in members:
+        streak = 0
+        for d in reversed(dates):
+            st_ = status.get((m, d))
+            if st_ is None:
+                continue  # 그날 명단에 없던 사람은 건너뜀
+            if st_ == "X":
+                streak += 1
+            else:
+                break
+        if streak >= min_streak:
+            out.append((m, streak))
+    out.sort(key=lambda x: -x[1])
+    return out
+
+
+def build_kakao_summary(meeting: str, date_str: str, day_df: pd.DataFrame) -> str:
+    """저장된 그날 출석 기록 -> 단톡방에 붙여넣을 요약 글"""
+    names_by = {"O": [], "△": [], "X": []}
+    tests, prays, bibles, note = [], [], [], ""
+    for _, r in day_df.iterrows():
+        nm = str(r["이름"])
+        names_by.setdefault(r["출석상태"], []).append(nm)
+        clean, has_t, has_p = parse_note_and_flags(r["비고"])
+        if has_t:
+            tests.append(nm)
+        if has_p:
+            prays.append(nm)
+        if TAG_BIBLE in str(r["비고"] or ""):
+            bibles.append(nm)
+        if clean and not note:
+            note = clean
+    attend = len(names_by["O"]) + len(names_by["△"])
+    lines = [f"[{meeting}] {format_date_with_weekday(date_str)}", f"출석 {attend}명 / 전체 {len(day_df)}명"]
+    if names_by["△"]:
+        lines.append("지각: " + ", ".join(names_by["△"]))
+    if names_by["X"]:
+        lines.append("불참: " + ", ".join(names_by["X"]))
+    if tests:
+        lines.append(f"{EMOJI_TESTIMONY} 간증: " + ", ".join(tests))
+    if prays:
+        lines.append(f"{EMOJI_PRAYER} 기도부탁: " + ", ".join(prays))
+    if bibles:
+        lines.append(f"{BIBLE_ICON} 성경읽기 쿠폰: " + ", ".join(bibles))
+    if note:
+        lines.append(f"☕ {note}")
+    return "\n".join(lines)
 
 
 def render_stats_view(
@@ -1793,34 +1877,34 @@ def render_stats_view(
             st.dataframe(with_age_names(bible_df), use_container_width=True, hide_index=True)
 
             st.markdown("---")
-            st.write(f"### 📖 날짜별 · 멤버별 간증 및 기도부탁 상세 내역 ({selected_year_label})")
-            only_tp = st.checkbox(
-                "간증 또는 기도부탁이 체크된 항목만 모아보기",
-                value=True,
-                key=f"{key_prefix}only_tp_{selected_meeting}_{selected_year_label}",
-            )
-            detail_src = (
-                stat_df[(stat_df["간증여부"] == 1) | (stat_df["기도부탁여부"] == 1)]
-                if only_tp
-                else stat_df
-            )
-            if detail_src.empty:
-                st.info("선택한 조건에 해당하는 간증/기도부탁 기록이 아직 없습니다.")
-            else:
-                detail_rows = []
-                for _, r in detail_src.sort_values(["날짜", "이름"]).iterrows():
-                    detail_rows.append(
-                        {
-                            "날짜": format_date_with_weekday(str(r["날짜"])),
-                            "이름": r["이름"],
-                            "출석": r["출석상태"],
-                            "간증": f"{EMOJI_TESTIMONY} 간증" if r["간증여부"] else "",
-                            "기도부탁": f"{EMOJI_PRAYER} 기도부탁" if r["기도부탁여부"] else "",
-                            "모임 특이사항": r["메모본문"],
-                        }
-                    )
-                detail_df = pd.DataFrame(detail_rows)
-                st.dataframe(with_age_names(detail_df), use_container_width=True, hide_index=True)
+            with st.expander(f"📖 날짜별 · 멤버별 간증 및 기도부탁 상세 내역 ({selected_year_label})"):
+                only_tp = st.checkbox(
+                    "간증 또는 기도부탁이 체크된 항목만 모아보기",
+                    value=True,
+                    key=f"{key_prefix}only_tp_{selected_meeting}_{selected_year_label}",
+                )
+                detail_src = (
+                    stat_df[(stat_df["간증여부"] == 1) | (stat_df["기도부탁여부"] == 1)]
+                    if only_tp
+                    else stat_df
+                )
+                if detail_src.empty:
+                    st.info("선택한 조건에 해당하는 간증/기도부탁 기록이 아직 없습니다.")
+                else:
+                    detail_rows = []
+                    for _, r in detail_src.sort_values(["날짜", "이름"]).iterrows():
+                        detail_rows.append(
+                            {
+                                "날짜": format_date_with_weekday(str(r["날짜"])),
+                                "이름": r["이름"],
+                                "출석": r["출석상태"],
+                                "간증": f"{EMOJI_TESTIMONY} 간증" if r["간증여부"] else "",
+                                "기도부탁": f"{EMOJI_PRAYER} 기도부탁" if r["기도부탁여부"] else "",
+                                "모임 특이사항": r["메모본문"],
+                            }
+                        )
+                    detail_df = pd.DataFrame(detail_rows)
+                    st.dataframe(with_age_names(detail_df), use_container_width=True, hide_index=True)
 
             st.markdown("---")
             summary_df = stat_df.groupby("이름", as_index=False).agg(
@@ -2140,14 +2224,15 @@ st.sidebar.markdown("---")
 if meeting_names:
     selected_meeting = st.sidebar.selectbox("🏡 관리할 모임 선택", meeting_names)
 
-    new_name = st.sidebar.text_input("선택한 모임 새 이름 변경", value=selected_meeting).strip()
-    if st.sidebar.button("✏️ 이름 변경하기"):
+    mg = st.sidebar.expander("⚙️ 모임 이름 변경 · 삭제", expanded=bool(st.session_state.get("confirm_delete")))
+    new_name = mg.text_input("선택한 모임 새 이름 변경", value=selected_meeting).strip()
+    if mg.button("✏️ 이름 변경하기"):
         if not new_name:
-            st.sidebar.warning("새 이름을 입력해 주세요.")
+            mg.warning("새 이름을 입력해 주세요.")
         elif new_name == selected_meeting:
-            st.sidebar.info("변경할 이름이 현재 이름과 같습니다.")
+            mg.info("변경할 이름이 현재 이름과 같습니다.")
         elif new_name in meetings_map:
-            st.sidebar.warning("이미 존재하는 모임 이름입니다.")
+            mg.warning("이미 존재하는 모임 이름입니다.")
         else:
             rename_ok = False
             try:
@@ -2203,7 +2288,7 @@ if meeting_names:
                 supabase.table("meetings").delete().eq("meeting_name", selected_meeting).execute()
                 rename_ok = True
             except Exception as e:
-                st.sidebar.error(
+                mg.error(
                     f"이름 변경 중 오류가 발생했습니다: {e}\n\n"
                     "일부만 복사되었을 수 있으니 모임 목록을 확인해 주세요. (기존 모임은 삭제되지 않았을 수 있습니다)"
                 )
@@ -2212,7 +2297,7 @@ if meeting_names:
                 st.rerun()
 
     if not st.session_state.confirm_delete:
-        if st.sidebar.button("🧺 현재 모임 삭제하기"):
+        if mg.button("🧺 현재 모임 삭제하기"):
             st.session_state.confirm_delete = True
             st.rerun()
     else:
@@ -2232,11 +2317,11 @@ if meeting_names:
             .data
             or []
         )
-        st.sidebar.error(
+        mg.error(
             f"☕ '{selected_meeting}'을(를) 삭제하면 출석 기록 **{len(target_records)}건**과 "
             f"사진 **{len(target_photos)}장**이 함께 삭제됩니다. 계속할까요?"
         )
-        col1, col2 = st.sidebar.columns(2)
+        col1, col2 = mg.columns(2)
         with col1:
             if st.button("✅ 예, 삭제", key="confirm_delete_yes"):
                 delete_ok = False
@@ -2249,7 +2334,7 @@ if meeting_names:
                     supabase.table("meetings").delete().eq("meeting_name", selected_meeting).execute()
                     delete_ok = True
                 except Exception as e:
-                    st.sidebar.error(f"삭제 중 오류가 발생했습니다: {e}")
+                    mg.error(f"삭제 중 오류가 발생했습니다: {e}")
                 clear_cache()
                 st.session_state.confirm_delete = False
                 if delete_ok:
@@ -2552,6 +2637,41 @@ if meeting_names:
                     opts.append("b")
                 return opts
 
+            # 이번 모임 날짜 기준 쿠폰 대상 요약
+            sal_todo = [
+                m for m in member_list
+                if sal_month_match(m) and not gift_given_this_year(salvation_map.get(m, ("", ""))[1], ref_date.year)
+            ]
+            bible_todo = [m for m in member_list if m not in bible_here and m not in bible_other]
+            st.caption(
+                f"{GIFT_ICON} {ref_date.month}월 구원생일 쿠폰 미전달 **{len(sal_todo)}명**"
+                + (f" ({', '.join(member_label(m) for m in sal_todo)})" if sal_todo else "")
+                + f"  ·  {BIBLE_ICON} 성경읽기 쿠폰({bible_period_label(ref_date)}) 미전달 **{len(bible_todo)}명**"
+            )
+
+            # 입력 단축 버튼 (저장 전까지는 화면에만 반영)
+            prev_status = {}
+            if not df.empty:
+                earlier_df = df[df["날짜"].astype(str) < date_str]
+                if not earlier_df.empty:
+                    last_d = earlier_df["날짜"].astype(str).max()
+                    prev_status = {
+                        str(r["이름"]): r["출석상태"]
+                        for _, r in earlier_df[earlier_df["날짜"].astype(str) == last_d].iterrows()
+                    }
+
+            def _fill_status(values: dict):
+                for mm in member_list:
+                    v = values.get(mm, "O")
+                    st.session_state[f"radio_{selected_meeting}_{date_str}_{mm}"] = v if v in status_options else "O"
+
+            q1, q2 = st.columns(2)
+            q1.button("🙌 전원 참석(O)으로 시작", key=f"fill_all_{selected_meeting}_{date_str}",
+                      on_click=_fill_status, args=({},), use_container_width=True)
+            q2.button("🔁 지난 모임과 같게", key=f"fill_prev_{selected_meeting}_{date_str}",
+                      on_click=_fill_status, args=(prev_status,), disabled=not prev_status,
+                      use_container_width=True)
+
             if HAS_PILLS:
                 components.html(HEADER_ALIGN_JS, height=0)
 
@@ -2768,7 +2888,19 @@ if meeting_names:
                         st.success(f"'{selected_meeting}'의 {date_with_day} 출석 · 간증 · 기도부탁 기록이 저장되었습니다!")
                         st.rerun()
 
+            if has_existing:
+                with st.expander("💬 카톡용 출석 요약 (복사해서 붙여넣기)"):
+                    st.caption("저장된 기록 기준입니다. 오른쪽 위 복사 버튼을 누르세요.")
+                    st.code(build_kakao_summary(selected_meeting, date_str, existing_day_df), language=None)
+
     with tab2:
+        streaks = consecutive_absences(df, member_list)
+        if streaks:
+            st.warning(
+                f"📞 **{ABSENT_ALERT_STREAK}회 이상 연속 불참 중:** "
+                + " · ".join(f"{member_label(m)} ({n}회)" for m, n in streaks)
+                + " — 안부 연락을 해 보면 어떨까요?"
+            )
         render_stats_view(selected_meeting, df, member_list)
 
     with tab3:
@@ -3018,6 +3150,56 @@ if meeting_names:
                         }
                     )
                 st.dataframe(pd.DataFrame(roster_rows), use_container_width=True, hide_index=True)
+
+                with st.expander("💾 전체 백업 엑셀 (인원 · 모임 · 구원생일 · 출석 기록)"):
+                    st.caption("모든 데이터를 한 파일(시트별)로 저장합니다. 가끔 내려받아 보관해 두면 안심이에요.")
+                    if st.button("📦 백업 파일 만들기", key="btn_make_backup"):
+                        att_frames = []
+                        for mt_name in meetings_map.keys():
+                            a_df = load_attendance(mt_name)
+                            if not a_df.empty:
+                                a_df = a_df.copy()
+                                a_df.insert(0, "모임", mt_name)
+                                a_df["비고"] = a_df["비고"].apply(lambda x: parse_note_and_flags(x)[0])
+                                att_frames.append(a_df)
+                        att_all = (
+                            pd.concat(att_frames, ignore_index=True)
+                            if att_frames
+                            else pd.DataFrame(columns=["모임", "날짜", "이름", "출석상태", "비고"])
+                        )
+                        bday_rows = []
+                        for b in all_birthdays:
+                            nm = normalize_mmdd(b.get("birthday") or "")
+                            by, _ = split_memo(b.get("memo"))
+                            bday_rows.append(
+                                {
+                                    "이름": b["member_name"],
+                                    "구원생일(월-일)": nm or "",
+                                    "구원 연도": by,
+                                    "쿠폰 전달 연도": gift_year(b.get("memo")),
+                                }
+                            )
+                        meet_rows = [
+                            {"모임": mt_name, "인원수": len(parse_names(mt_members)), "멤버": ", ".join(parse_names(mt_members))}
+                            for mt_name, mt_members in meetings_map.items()
+                        ]
+                        st.session_state["backup_xlsx"] = to_xlsx_multi(
+                            [
+                                ("전체 인원", pd.DataFrame(roster_rows)),
+                                ("모임별 명단", pd.DataFrame(meet_rows, columns=["모임", "인원수", "멤버"])),
+                                ("구원생일", pd.DataFrame(bday_rows, columns=["이름", "구원생일(월-일)", "구원 연도", "쿠폰 전달 연도"])),
+                                ("출석 기록", att_all),
+                            ]
+                        )
+                        st.session_state["backup_name"] = f"동행수첩_백업_{datetime.datetime.now(KST).strftime('%Y%m%d')}.xlsx"
+                    if st.session_state.get("backup_xlsx"):
+                        st.download_button(
+                            "📥 백업 엑셀 내려받기",
+                            data=st.session_state["backup_xlsx"],
+                            file_name=st.session_state.get("backup_name", "동행수첩_백업.xlsx"),
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key="dl_backup_xlsx",
+                        )
 
                 with st.expander("✏️ 출생년도 입력 / 수정"):
                     if not master_has_year:
