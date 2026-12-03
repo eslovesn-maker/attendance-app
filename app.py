@@ -1267,37 +1267,12 @@ LIGHTBOX_JS = """
 """
 
 
-def render_monthly_grid(photos: dict, fy: int) -> None:
-    """연간일정(맨 앞) + 12개 달(회계연도 순서)을 사진 카드로 보여 줍니다. 사진을 누르면 전체 화면(라이트박스)."""
-    def img_tag(url: str, label: str, hidden: bool = False) -> str:
-        u = html.escape(url, quote=True)
-        style = " style='display:none'" if hidden else ""
-        lazy = "" if hidden else " loading='lazy'"
-        return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}'{lazy}{style}>"
-
-    cards = []
-    for month in SCHEDULE_SLOTS:
-        if month == ANNUAL_SLOT:
-            # 연간일정: 사진이 두 장이어도 카드에는 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음
-            urls = [u for u in (photos.get(ANNUAL_SLOT), photos.get(ANNUAL_SLOT_2)) if u]
-            if urls:
-                body = img_tag(urls[0], "연간일정" + (" 1" if len(urls) > 1 else ""))
-                if len(urls) > 1:
-                    body += img_tag(urls[1], "연간일정 2", hidden=True)
-                    body = f"<div style='position:relative'>{body}<span class='mp-badge'>{len(urls)}장</span></div>"
-            else:
-                body = "<div class='mp-empty'>사진 없음</div>"
-            cards.append(f"<figure class='mp-item'>{body}<figcaption>연간일정</figcaption></figure>")
-            continue
-        label = f"{month_year(fy, month)}.{month:02d}"
-        url = photos.get(month)
-        body = img_tag(url, label) if url else "<div class='mp-empty'>사진 없음</div>"
-        cards.append(f"<figure class='mp-item'>{body}<figcaption>{month}월</figcaption></figure>")
-    st.markdown(
-        """
+MP_CSS = """
 <style>
-.mp-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap:12px; margin:6px 0 4px; }
+.mp-grid { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin:6px 0 4px; }
+@media (max-width: 640px) { .mp-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 .mp-item { margin:0; text-align:center; }
+.mp-annual { max-width:140px; margin-left:auto; }
 .mp-item img.mp-thumb, .mp-item .mp-empty { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; display:block;
   border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); }
 .mp-item img.mp-thumb { cursor:zoom-in; }
@@ -1306,11 +1281,41 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
   padding:2px 8px; border-radius:999px; pointer-events:none; }
 .mp-item figcaption { margin-top:5px; font-weight:700; font-size:.9rem; color:#5C4A3A; }
 </style>
-<div class="mp-grid">"""
-        + "".join(cards)
-        + "</div>",
+"""
+
+
+def _mp_img(url: str, label: str, hidden: bool = False) -> str:
+    u = html.escape(url, quote=True)
+    style = " style='display:none'" if hidden else ""
+    lazy = "" if hidden else " loading='lazy'"
+    return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}'{lazy}{style}>"
+
+
+def render_annual_card(photos: dict) -> None:
+    """연간일정 카드(작게, 화면 오른쪽 위). 사진이 두 장이어도 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음."""
+    urls = [u for u in (photos.get(ANNUAL_SLOT), photos.get(ANNUAL_SLOT_2)) if u]
+    if urls:
+        body = _mp_img(urls[0], "연간일정" + (" 1" if len(urls) > 1 else ""))
+        if len(urls) > 1:
+            body += _mp_img(urls[1], "연간일정 2", hidden=True)
+            body = f"<div style='position:relative'>{body}<span class='mp-badge'>{len(urls)}장</span></div>"
+    else:
+        body = "<div class='mp-empty'>사진 없음</div>"
+    st.markdown(
+        MP_CSS + f"<figure class='mp-item mp-annual'>{body}<figcaption>연간일정</figcaption></figure>",
         unsafe_allow_html=True,
     )
+
+
+def render_monthly_grid(photos: dict, fy: int) -> None:
+    """12개 달을 회계연도 순서로 6개씩 두 줄(12~5월 / 6~11월)에 사진 카드로 보여 줍니다. 사진을 누르면 전체 화면."""
+    cards = []
+    for month in FISCAL_MONTH_ORDER:
+        label = f"{month_year(fy, month)}.{month:02d}"
+        url = photos.get(month)
+        body = _mp_img(url, label) if url else "<div class='mp-empty'>사진 없음</div>"
+        cards.append(f"<figure class='mp-item'>{body}<figcaption>{month}월</figcaption></figure>")
+    st.markdown(MP_CSS + '<div class="mp-grid">' + "".join(cards) + "</div>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -3076,24 +3081,28 @@ if meeting_names:
             else:
                 st.info("아직 등록된 인원이 없습니다. 위에서 이름을 추가해 주세요.")
     with tab5:
-        st.subheader("📅 월간일정")
         components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
 
+        top_left, top_right = st.columns([5, 1.4])  # 오른쪽 위 작은 칸에 연간일정
         this_fy = current_fiscal_year()
         today_kst = datetime.datetime.now(KST)
         # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
         default_fy = this_fy + (1 if (FISCAL_START_MONTH > 1 and today_kst.month == FISCAL_START_MONTH - 1) else 0)
         fy_options = [this_fy - 1, this_fy, this_fy + 1, this_fy + 2]
-        fy_pick = st.selectbox(
-            "연도 선택",
-            fy_options,
-            index=fy_options.index(default_fy),
-            format_func=lambda y: fiscal_year_label(y, with_range=True),
-            key="monthly_fy",
-        )
-        st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음 달로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
+        with top_left:
+            st.subheader("📅 월간일정")
+            fy_pick = st.selectbox(
+                "연도 선택",
+                fy_options,
+                index=fy_options.index(default_fy),
+                format_func=lambda y: fiscal_year_label(y, with_range=True),
+                key="monthly_fy",
+            )
+            st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음으로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
 
         month_photos = load_monthly_photos(fy_pick)
+        with top_right:
+            render_annual_card(month_photos)
         render_monthly_grid(month_photos, fy_pick)
 
         with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
