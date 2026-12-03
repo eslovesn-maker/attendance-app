@@ -1846,7 +1846,7 @@ def render_stats_view(
     if show_title:
         st.subheader(f"📈 '{selected_meeting}' 연간 출석 · 간증 · 기도부탁 현황")
     if df.empty:
-        st.info("🌱 아직 기록된 출석 데이터가 없습니다. '출석 체크 및 사진' 탭에서 데이터를 먼저 입력해 주세요.")
+        st.info("🌱 아직 기록된 출석 데이터가 없습니다. '출석' 탭에서 데이터를 먼저 입력해 주세요.")
     else:
         fiscal_all = fiscal_year_series(df["날짜"])
         available_years = sorted(fiscal_all.dropna().astype(int).unique().tolist(), reverse=True)
@@ -1882,37 +1882,34 @@ def render_stats_view(
             m2.metric(f"{EMOJI_TESTIMONY} 누적 간증", f"{total_testimonies}건")
             m3.metric(f"{EMOJI_PRAYER} 누적 기도부탁", f"{total_prayers}건")
 
-            st.markdown("---")
-            st.write(f"### 📅 {selected_meeting} 월별 출석 현황 ({selected_year_label})")
-            monthly_df, trend_df = build_monthly_grid(stat_df, member_list)
-            st.dataframe(with_age_names(monthly_df), use_container_width=True, hide_index=True)
+            with st.expander(f"📅 월별 출석 현황 ({selected_year_label})"):
+                monthly_df, trend_df = build_monthly_grid(stat_df, member_list)
+                st.dataframe(with_age_names(monthly_df), use_container_width=True, hide_index=True)
 
-            st.download_button(
-                label="📥 월별 출석 현황 CSV 다운로드",
-                data=to_csv_bytes(monthly_df),
-                file_name=f"{selected_meeting}_월별출석현황_{selected_year_label}.csv",
-                mime="text/csv",
-                key=f"{key_prefix}dl_monthly_{selected_meeting}_{selected_year_label}",
-            )
+                st.download_button(
+                    label="📥 월별 출석 현황 CSV 다운로드",
+                    data=to_csv_bytes(monthly_df),
+                    file_name=f"{selected_meeting}_월별출석현황_{selected_year_label}.csv",
+                    mime="text/csv",
+                    key=f"{key_prefix}dl_monthly_{selected_meeting}_{selected_year_label}",
+                )
 
             st.markdown("---")
             st.write(f"### 🌤️ 월별 출석률 추이 ({selected_year_label})")
             render_rate_chart(trend_df)
 
-            st.markdown("---")
-            st.write(f"### {EMOJI_TESTIMONY}{EMOJI_PRAYER} 월별 간증 · 기도부탁 현황 및 추이 ({selected_year_label})")
-            st.caption(f"표시 기호: {EMOJI_TESTIMONY} 간증, {EMOJI_PRAYER} 기도부탁 (같은 달에 여러 건이 있으면 숫자가 함께 표시됩니다)")
-            tp_grid_df, tp_trend_df = build_monthly_tp_overview(stat_df, member_list)
-            st.dataframe(with_age_names(tp_grid_df), use_container_width=True, hide_index=True)
-            render_tp_chart(tp_trend_df)
+            with st.expander(f"{EMOJI_TESTIMONY}{EMOJI_PRAYER} 월별 간증 · 기도부탁 현황 ({selected_year_label})"):
+                st.caption(f"표시 기호: {EMOJI_TESTIMONY} 간증, {EMOJI_PRAYER} 기도부탁 (같은 달에 여러 건이 있으면 숫자가 함께 표시됩니다)")
+                tp_grid_df, tp_trend_df = build_monthly_tp_overview(stat_df, member_list)
+                st.dataframe(with_age_names(tp_grid_df), use_container_width=True, hide_index=True)
+                render_tp_chart(tp_trend_df)
 
-            st.markdown("---")
-            st.write(f"### {BIBLE_ICON} 성경읽기 쿠폰 현황 ({selected_year_label})")
-            st.caption("2개월마다 전달하는 성경읽기 쿠폰만 집계합니다. (구원생일 쿠폰은 제외)")
-            bible_df = build_bible_overview(stat_df, member_list)
-            bible_total = int(bible_df.iloc[-1]["계"])
-            st.metric(f"{BIBLE_ICON} 누적 전달", f"{bible_total}장")
-            st.dataframe(with_age_names(bible_df), use_container_width=True, hide_index=True)
+            with st.expander(f"{BIBLE_ICON} 성경읽기 쿠폰 현황 ({selected_year_label})"):
+                st.caption("2개월마다 전달하는 성경읽기 쿠폰만 집계합니다. (구원생일 쿠폰은 제외)")
+                bible_df = build_bible_overview(stat_df, member_list)
+                bible_total = int(bible_df.iloc[-1]["계"])
+                st.metric(f"{BIBLE_ICON} 누적 전달", f"{bible_total}장")
+                st.dataframe(with_age_names(bible_df), use_container_width=True, hide_index=True)
 
             st.markdown("---")
             with st.expander(f"📖 날짜별 · 멤버별 간증 및 기도부탁 상세 내역 ({selected_year_label})"):
@@ -1990,8 +1987,8 @@ if st.sidebar.button("🔒 로그아웃"):
 
 st.sidebar.markdown("---")
 
-st.sidebar.subheader("✨ 새 모임 만들기")
-new_meeting_name = st.sidebar.text_input("새 모임 이름 입력", placeholder="예: 31구역모임").strip()
+nm = st.sidebar.expander("✨ 새 모임 만들기")
+new_meeting_name = nm.text_input("새 모임 이름 입력", placeholder="예: 31구역모임").strip()
 
 meetings_map = load_meetings()
 meeting_names = list(meetings_map.keys())
@@ -2223,20 +2220,20 @@ st.session_state["new_meeting_members"] = [
 ]
 new_meeting_members: list[str] = []
 if master_available and master_members:
-    new_meeting_members = st.sidebar.multiselect(
+    new_meeting_members = nm.multiselect(
         "처음 참석자 선택 (선택 사항)",
         options=master_members,
         key="new_meeting_members",
         format_func=member_label,
     )
 elif master_available:
-    st.sidebar.caption("'👥 전체 인원' 탭에서 인원을 먼저 등록하면 여기서 참석자를 고를 수 있어요.")
+    nm.caption("'👥 전체 인원' 탭에서 인원을 먼저 등록하면 여기서 참석자를 고를 수 있어요.")
 
-if st.sidebar.button("🌱 모임 추가하기"):
+if nm.button("🌱 모임 추가하기"):
     if not new_meeting_name:
-        st.sidebar.warning("모임 이름을 입력해 주세요.")
+        nm.warning("모임 이름을 입력해 주세요.")
     elif new_meeting_name in meetings_map:
-        st.sidebar.warning("이미 존재하는 모임 이름입니다.")
+        nm.warning("이미 존재하는 모임 이름입니다.")
     else:
         try:
             supabase.table("meetings").insert(
@@ -2247,16 +2244,16 @@ if st.sidebar.button("🌱 모임 추가하기"):
             ).execute()
             clear_cache()
             st.session_state["_reset_new_meeting"] = True
-            st.sidebar.success(f"'{new_meeting_name}' 모임이 생성되었습니다!")
+            nm.success(f"'{new_meeting_name}' 모임이 생성되었습니다!")
             created = True
         except Exception as e:
-            st.sidebar.error(f"모임을 만들지 못했습니다: {e}")
+            nm.error(f"모임을 만들지 못했습니다: {e}")
             created = False
         if created:
             st.rerun()
 
-st.sidebar.markdown("---")
-alert_window = st.sidebar.slider("🎂 구원생일 미리 알림 기준(일)", min_value=1, max_value=30, value=7)
+with st.sidebar.expander("🔔 알림 설정"):
+    alert_window = st.slider("🎂 구원생일 미리 알림 기준(일)", min_value=1, max_value=30, value=7)
 st.sidebar.markdown("---")
 
 if meeting_names:
@@ -2447,11 +2444,11 @@ if meeting_names:
 
     df = load_attendance(selected_meeting)
 
-    st.title(f"🌻 {selected_meeting} 동행수첩")
+    st.markdown(f"#### 🌻 {selected_meeting} 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
-        ["📝 출석 체크 및 사진", "📈 연간 출석 현황 및 추이", "🎂 구원생일", "👥 전체 인원", "📅 월간일정"]
+        ["📝 출석", "📈 현황", "🎂 구원생일", "👥 인원", "📅 일정"]
     )
     components.html(SIDEBAR_AUTOHIDE_JS, height=0)  # 일정 시간 뒤 사이드바 자동 접힘
     components.html(SWIPE_TABS_JS, height=0)  # 좌우 스와이프로 탭 이동 (+ 전환 애니메이션)
@@ -2476,18 +2473,8 @@ if meeting_names:
             except ValueError:
                 pass
 
-        col1, col2 = st.columns(2)
-        with col1:
-            meeting_date = st.date_input("📅 모임 날짜 선택", key=date_input_key)
-            current_date_iso = str(meeting_date)
-
-        with col2:
-            group_photos = st.file_uploader(
-                "📸 모임 단체 사진 업로드 (최대 3장)",
-                type=["png", "jpg", "jpeg", "webp"],
-                accept_multiple_files=True,
-                key=f"photo_{selected_meeting}_{meeting_date}",
-            )
+        meeting_date = st.date_input("📅 모임 날짜 선택", key=date_input_key)
+        current_date_iso = str(meeting_date)
 
         # 출석 기록 있는 날짜: 두 칸 아래 전체 폭을 써서 한 줄로 쭉 나열 (끝에 닿으면 줄바꿈)
         if recorded_dates:
@@ -2552,54 +2539,60 @@ if meeting_names:
         date_with_day = format_date_with_weekday(date_str)
         saved_photos = load_photos(selected_meeting, date_str)
 
-        if group_photos:
-            st.write("📷 **새로 선택한 사진 미리보기 및 DB 저장**")
-            selected_files = group_photos[:3]
-            if len(group_photos) > 3:
-                st.caption("최대 3장까지만 저장됩니다. 앞의 3장이 선택되었습니다.")
-            preview_cols = st.columns(len(selected_files))
-            for idx, photo in enumerate(selected_files):
-                with preview_cols[idx]:
-                    st.image(photo, caption=f"미리보기 {idx+1} ({date_with_day})", use_container_width=True)
+        with st.expander(f"📸 모임 사진 올리기 · 보기 (이 날짜 {len(saved_photos)}장)"):
+            group_photos = st.file_uploader(
+                "📸 모임 단체 사진 업로드 (최대 3장)",
+                type=["png", "jpg", "jpeg", "webp"],
+                accept_multiple_files=True,
+                key=f"photo_{selected_meeting}_{meeting_date}",
+            )
+            if group_photos:
+                st.write("📷 **새로 선택한 사진 미리보기 및 DB 저장**")
+                selected_files = group_photos[:3]
+                if len(group_photos) > 3:
+                    st.caption("최대 3장까지만 저장됩니다. 앞의 3장이 선택되었습니다.")
+                preview_cols = st.columns(len(selected_files))
+                for idx, photo in enumerate(selected_files):
+                    with preview_cols[idx]:
+                        st.image(photo, caption=f"미리보기 {idx+1} ({date_with_day})", use_container_width=True)
 
-            if st.button("📷 선택한 사진 저장하기", key=f"save_photo_{selected_meeting}_{date_str}"):
-                photos_saved = False
-                try:
-                    for photo in selected_files:
-                        upload_and_save_photo(photo, selected_meeting, date_str)
-                    photos_saved = True
-                except Exception as e:
-                    st.error(f"사진을 저장하지 못했습니다: {e}")
-                if photos_saved:
-                    st.success(f"{date_with_day} 모임 사진이 Storage 및 DB에 저장되었습니다!")
-                    st.rerun()
+                if st.button("📷 선택한 사진 저장하기", key=f"save_photo_{selected_meeting}_{date_str}"):
+                    photos_saved = False
+                    try:
+                        for photo in selected_files:
+                            upload_and_save_photo(photo, selected_meeting, date_str)
+                        photos_saved = True
+                    except Exception as e:
+                        st.error(f"사진을 저장하지 못했습니다: {e}")
+                    if photos_saved:
+                        st.success(f"{date_with_day} 모임 사진이 Storage 및 DB에 저장되었습니다!")
+                        st.rerun()
 
-        st.markdown("---")
-        st.write(f"🖼️ **저장된 모임 사진 ({date_with_day})**")
-        if saved_photos:
-            photo_cols = st.columns(3)
-            for idx, p_row in enumerate(saved_photos):
-                with photo_cols[idx % 3]:
-                    st.image(
-                        p_row["photo_url"],
-                        caption=f"저장된 사진 {idx+1} ({format_date_with_weekday(p_row['record_date'])})",
-                        use_container_width=True,
-                    )
-                    if st.button("🗑️ 사진 삭제", key=f"del_photo_{p_row['id']}"):
-                        photo_deleted = False
-                        try:
-                            delete_photo_record(p_row)
-                            photo_deleted = True
-                        except Exception as e:
-                            st.error(f"사진을 삭제하지 못했습니다: {e}")
-                        if photo_deleted:
-                            st.rerun()
-        else:
-            st.info(f"🌷 {date_with_day}에 저장된 사진이 아직 없습니다. 위에서 사진을 선택 후 '선택한 사진 저장하기'를 눌러주세요.")
+            st.write(f"🖼️ **저장된 모임 사진 ({date_with_day})**")
+            if saved_photos:
+                photo_cols = st.columns(3)
+                for idx, p_row in enumerate(saved_photos):
+                    with photo_cols[idx % 3]:
+                        st.image(
+                            p_row["photo_url"],
+                            caption=f"저장된 사진 {idx+1} ({format_date_with_weekday(p_row['record_date'])})",
+                            use_container_width=True,
+                        )
+                        if st.button("🗑️ 사진 삭제", key=f"del_photo_{p_row['id']}"):
+                            photo_deleted = False
+                            try:
+                                delete_photo_record(p_row)
+                                photo_deleted = True
+                            except Exception as e:
+                                st.error(f"사진을 삭제하지 못했습니다: {e}")
+                            if photo_deleted:
+                                st.rerun()
+            else:
+                st.info(f"🌷 {date_with_day}에 저장된 사진이 아직 없습니다. 위에서 사진을 선택 후 '선택한 사진 저장하기'를 눌러주세요.")
 
-        all_meeting_photos = load_photos(selected_meeting)
-        if all_meeting_photos:
-            with st.expander(f"🗂️ '{selected_meeting}' 날짜별 사진 갤러리 (총 {len(all_meeting_photos)}장)"):
+            all_meeting_photos = load_photos(selected_meeting)
+            if all_meeting_photos:
+                st.write(f"🗂️ **'{selected_meeting}' 날짜별 사진 갤러리 (총 {len(all_meeting_photos)}장)**")
                 gallery_cols = st.columns(3)
                 for idx, g_row in enumerate(all_meeting_photos):
                     with gallery_cols[idx % 3]:
@@ -2609,7 +2602,7 @@ if meeting_names:
                             use_container_width=True,
                         )
 
-        st.markdown("---")
+
         st.write("### 🌷 멤버별 출석 체크")
 
         if not member_list:
@@ -2682,7 +2675,8 @@ if meeting_names:
                 if sal_month_match(m) and not gift_given_this_year(salvation_map.get(m, ("", ""))[1], ref_date.year)
             ]
             bible_todo = [m for m in member_list if m not in bible_here and m not in bible_other]
-            st.caption(
+            if sal_todo or bible_todo:
+              st.caption(
                 f"{GIFT_ICON} {ref_date.month}월 구원생일 쿠폰 미전달 **{len(sal_todo)}명**"
                 + (f" ({', '.join(member_label(m) for m in sal_todo)})" if sal_todo else "")
                 + f"  ·  {BIBLE_ICON} 성경읽기 쿠폰({bible_period_label(ref_date)}) 미전달 **{len(bible_todo)}명**"
@@ -2948,60 +2942,60 @@ if meeting_names:
             "모임과 관계없이 등록해 둔 모든 인원의 구원생일이 함께 관리되며, 앱 접속 시 오늘/다가오는 구원생일 알림으로 표시됩니다."
         )
 
-        st.write("### 🎁 구원생일 등록 / 수정")
-        if not master_available or not master_members:
-            st.info("먼저 '👥 전체 인원' 탭에서 인원을 등록하면, 여기서 선택해서 구원생일을 저장할 수 있습니다.")
-        else:
-            b_name = st.selectbox(
-                "인원 선택",
-                master_members,
-                key="bday_member",
-                format_func=member_label,
-            )
-            existing_b = next((r for r in all_birthdays if r["member_name"] == b_name), None)
-            default_text = (
-                format_salvation_date(existing_b["birthday"], existing_b["memo"]) if existing_b else ""
-            )
-            if existing_b:
-                st.caption(f"현재 저장된 구원생일: {default_text}")
+        with st.expander("🎁 구원생일 등록 / 수정"):
+            if not master_available or not master_members:
+                st.info("먼저 '👥 전체 인원' 탭에서 인원을 등록하면, 여기서 선택해서 구원생일을 저장할 수 있습니다.")
+            else:
+                b_name = st.selectbox(
+                    "인원 선택",
+                    master_members,
+                    key="bday_member",
+                    format_func=member_label,
+                )
+                existing_b = next((r for r in all_birthdays if r["member_name"] == b_name), None)
+                default_text = (
+                    format_salvation_date(existing_b["birthday"], existing_b["memo"]) if existing_b else ""
+                )
+                if existing_b:
+                    st.caption(f"현재 저장된 구원생일: {default_text}")
 
-            existing_year = split_memo(existing_b["memo"])[0] if existing_b else ""
-            gift_done = bool(existing_b) and gift_given_this_year(existing_b["memo"])
-            this_year = datetime.datetime.now(KST).year
-            if existing_b and gift_done:
-                st.caption(f"{GIFT_ICON} {this_year}년 쿠폰 전달 완료")
+                existing_year = split_memo(existing_b["memo"])[0] if existing_b else ""
+                gift_done = bool(existing_b) and gift_given_this_year(existing_b["memo"])
+                this_year = datetime.datetime.now(KST).year
+                if existing_b and gift_done:
+                    st.caption(f"{GIFT_ICON} {this_year}년 쿠폰 전달 완료")
 
-            with st.form(key="global_birthday_form"):
-                c_in, c_btn = make_columns([1.4, 1.2], alignment="bottom")
-                with c_in:
-                    b_raw = st.text_input(
-                        "구원생일",
-                        value=default_text,
-                        placeholder="1994-12-11",
-                        key=f"bday_raw_{b_name}",
-                    )
-                with c_btn:
-                    b_save = st.form_submit_button("🎂 저장")
+                with st.form(key="global_birthday_form"):
+                    c_in, c_btn = make_columns([1.4, 1.2], alignment="bottom")
+                    with c_in:
+                        b_raw = st.text_input(
+                            "구원생일",
+                            value=default_text,
+                            placeholder="1994-12-11",
+                            key=f"bday_raw_{b_name}",
+                        )
+                    with c_btn:
+                        b_save = st.form_submit_button("🎂 저장")
 
-                if b_save:
-                    norm_bday, birth_year = parse_salvation_input(b_raw)
-                    if not norm_bday:
-                        st.warning("구원생일을 '1994-12-11' 또는 '12-11'처럼 입력해 주세요. (날짜가 올바른지 확인해 주세요)")
-                    else:
-                        # 연도(와 쿠폰 전달 기록)는 memo 칸에 함께 저장. 연도를 쓰지 않으면 기존 연도 유지
-                        old_memo = existing_b["memo"] if existing_b else ""
-                        memo_to_save = join_memo(birth_year or existing_year, split_memo(old_memo)[1])
-                        bday_saved = False
-                        try:
-                            upsert_birthday(b_name, norm_bday, memo_to_save)
-                            bday_saved = True
-                        except Exception as e:
-                            st.error(f"구원생일을 저장하지 못했습니다: {e}")
-                        if bday_saved:
-                            st.success(
-                                f"'{member_label(b_name)}'님의 구원생일({format_salvation_date(norm_bday, memo_to_save)})이 저장되었습니다!"
-                            )
-                            st.rerun()
+                    if b_save:
+                        norm_bday, birth_year = parse_salvation_input(b_raw)
+                        if not norm_bday:
+                            st.warning("구원생일을 '1994-12-11' 또는 '12-11'처럼 입력해 주세요. (날짜가 올바른지 확인해 주세요)")
+                        else:
+                            # 연도(와 쿠폰 전달 기록)는 memo 칸에 함께 저장. 연도를 쓰지 않으면 기존 연도 유지
+                            old_memo = existing_b["memo"] if existing_b else ""
+                            memo_to_save = join_memo(birth_year or existing_year, split_memo(old_memo)[1])
+                            bday_saved = False
+                            try:
+                                upsert_birthday(b_name, norm_bday, memo_to_save)
+                                bday_saved = True
+                            except Exception as e:
+                                st.error(f"구원생일을 저장하지 못했습니다: {e}")
+                            if bday_saved:
+                                st.success(
+                                    f"'{member_label(b_name)}'님의 구원생일({format_salvation_date(norm_bday, memo_to_save)})이 저장되었습니다!"
+                                )
+                                st.rerun()
 
         st.markdown("---")
         st.write(f"### 🗓️ 1월 ~ 12월 구원생일 모아보기 (총 {len(all_birthdays)}명)")
@@ -3118,37 +3112,38 @@ if meeting_names:
                 )
                 st.code(BIRTH_COLUMN_SQL, language="sql")
 
-            with st.form(key="master_add_form", clear_on_submit=True):
-                add_text = st.text_area(
-                    "추가할 이름 (쉼표 또는 줄바꿈으로 여러 명 입력 가능 · 이름 뒤에 출생년도 4자리를 붙이면 나이가 표시됩니다)",
-                    placeholder="예:\n홍길동 1985\n김철수 1990, 이영희 1978\n박민수 (출생년도 없이도 가능)",
-                )
-                add_submitted = st.form_submit_button("➕ 전체 인원에 추가")
-                if add_submitted:
-                    entries, bad_tokens = parse_name_year_entries(add_text)
-                    if not entries and not bad_tokens:
-                        st.warning("추가할 이름을 입력해 주세요.")
-                    elif bad_tokens:
-                        st.warning(
-                            "출생년도는 1900~올해 사이의 4자리 숫자로, 이름 뒤에 입력해 주세요. 확인이 필요한 항목: "
-                            + ", ".join(bad_tokens)
-                        )
-                    elif any(y for _, y in entries) and not master_has_year:
-                        st.error("출생년도를 저장하려면 먼저 위의 SQL(birth_year 열 추가)을 실행해 주세요.")
-                    else:
-                        actionable = [(n, y) for n, y in entries if (n not in master_members) or y]
-                        if not actionable:
-                            st.info("입력한 이름이 모두 이미 등록되어 있습니다.")
+            with st.expander("➕ 전체 인원에 추가"):
+                with st.form(key="master_add_form", clear_on_submit=True):
+                    add_text = st.text_area(
+                        "추가할 이름 (쉼표 또는 줄바꿈으로 여러 명 입력 가능 · 이름 뒤에 출생년도 4자리를 붙이면 나이가 표시됩니다)",
+                        placeholder="예:\n홍길동 1985\n김철수 1990, 이영희 1978\n박민수 (출생년도 없이도 가능)",
+                    )
+                    add_submitted = st.form_submit_button("➕ 전체 인원에 추가")
+                    if add_submitted:
+                        entries, bad_tokens = parse_name_year_entries(add_text)
+                        if not entries and not bad_tokens:
+                            st.warning("추가할 이름을 입력해 주세요.")
+                        elif bad_tokens:
+                            st.warning(
+                                "출생년도는 1900~올해 사이의 4자리 숫자로, 이름 뒤에 입력해 주세요. 확인이 필요한 항목: "
+                                + ", ".join(bad_tokens)
+                            )
+                        elif any(y for _, y in entries) and not master_has_year:
+                            st.error("출생년도를 저장하려면 먼저 위의 SQL(birth_year 열 추가)을 실행해 주세요.")
                         else:
-                            master_added = False
-                            try:
-                                add_master_members(actionable)
-                                master_added = True
-                            except Exception as e:
-                                st.error(f"인원을 추가하지 못했습니다: {e}")
-                            if master_added:
-                                st.success(f"{len(actionable)}명이 추가/수정되었습니다.")
-                                st.rerun()
+                            actionable = [(n, y) for n, y in entries if (n not in master_members) or y]
+                            if not actionable:
+                                st.info("입력한 이름이 모두 이미 등록되어 있습니다.")
+                            else:
+                                master_added = False
+                                try:
+                                    add_master_members(actionable)
+                                    master_added = True
+                                except Exception as e:
+                                    st.error(f"인원을 추가하지 못했습니다: {e}")
+                                if master_added:
+                                    st.success(f"{len(actionable)}명이 추가/수정되었습니다.")
+                                    st.rerun()
 
             known_now = collect_known_members(meetings_map, all_birthdays, df)
             importable = [n for n in known_now if n not in master_members]
@@ -3312,13 +3307,22 @@ if meeting_names:
         fy_options = [this_fy - 1, this_fy, this_fy + 1, this_fy + 2]
         with top_left:
             st.subheader("📅 월간일정")
-            fy_pick = st.selectbox(
-                "연도 선택",
-                fy_options,
-                index=fy_options.index(default_fy),
-                format_func=lambda y: fiscal_year_label(y, with_range=True),
-                key="monthly_fy",
+            cur_fy_state = st.session_state.get("monthly_fy", default_fy)
+            if cur_fy_state not in fy_options:
+                cur_fy_state = default_fy
+            fy_box = (
+                st.popover(f"🗓️ {fiscal_year_label(cur_fy_state)} ▾")
+                if hasattr(st, "popover")
+                else st.expander(f"🗓️ {fiscal_year_label(cur_fy_state)} (연도 선택)")
             )
+            with fy_box:
+                fy_pick = st.selectbox(
+                    "연도 선택",
+                    fy_options,
+                    index=fy_options.index(cur_fy_state),
+                    format_func=lambda y: fiscal_year_label(y, with_range=True),
+                    key="monthly_fy",
+                )
             st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음으로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
 
         month_photos = load_monthly_photos(fy_pick)
