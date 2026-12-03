@@ -1051,6 +1051,9 @@ def delete_photo_record(photo_row: dict) -> None:
 # 월간일정 사진 (모임과 무관, 회계연도별 12장)
 # ---------------------------------------------------------------------------
 MONTHLY_FOLDER = "monthly"
+# 연간일정은 한 칸에 사진 두 장: '달 번호' 0(첫째 장)과 13(둘째 장)을 빌려 저장 (파일 이름 00-..., 13-...)
+ANNUAL_SLOT = 0
+ANNUAL_SLOT_2 = 13
 
 
 def monthly_folder(fy: int) -> str:
@@ -1265,18 +1268,30 @@ LIGHTBOX_JS = """
 
 
 def render_monthly_grid(photos: dict, fy: int) -> None:
-    """12개 달(회계연도 순서)을 사진 카드로 보여 줍니다. 사진을 누르면 전체 화면(라이트박스)."""
+    """연간일정(맨 앞) + 12개 달(회계연도 순서)을 사진 카드로 보여 줍니다. 사진을 누르면 전체 화면(라이트박스)."""
+    def img_tag(url: str, label: str, hidden: bool = False) -> str:
+        u = html.escape(url, quote=True)
+        style = " style='display:none'" if hidden else ""
+        lazy = "" if hidden else " loading='lazy'"
+        return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}'{lazy}{style}>"
+
     cards = []
-    for month in FISCAL_MONTH_ORDER:
+    for month in SCHEDULE_SLOTS:
+        if month == ANNUAL_SLOT:
+            # 연간일정: 사진이 두 장이어도 카드에는 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음
+            urls = [u for u in (photos.get(ANNUAL_SLOT), photos.get(ANNUAL_SLOT_2)) if u]
+            if urls:
+                body = img_tag(urls[0], "연간일정" + (" 1" if len(urls) > 1 else ""))
+                if len(urls) > 1:
+                    body += img_tag(urls[1], "연간일정 2", hidden=True)
+                    body = f"<div style='position:relative'>{body}<span class='mp-badge'>{len(urls)}장</span></div>"
+            else:
+                body = "<div class='mp-empty'>사진 없음</div>"
+            cards.append(f"<figure class='mp-item'>{body}<figcaption>연간일정</figcaption></figure>")
+            continue
         label = f"{month_year(fy, month)}.{month:02d}"
         url = photos.get(month)
-        if url:
-            body = (
-                f"<img class='mp-thumb' src='{html.escape(url, quote=True)}' data-full='{html.escape(url, quote=True)}' "
-                f"data-label='{label}' alt='{label}' loading='lazy'>"
-            )
-        else:
-            body = "<div class='mp-empty'>사진 없음</div>"
+        body = img_tag(url, label) if url else "<div class='mp-empty'>사진 없음</div>"
         cards.append(f"<figure class='mp-item'>{body}<figcaption>{month}월</figcaption></figure>")
     st.markdown(
         """
@@ -1287,6 +1302,8 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
   border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); }
 .mp-item img.mp-thumb { cursor:zoom-in; }
 .mp-item .mp-empty { display:flex; align-items:center; justify-content:center; color:#B9AC9D; font-size:.8rem; border-style:dashed; }
+.mp-badge { position:absolute; right:6px; top:6px; background:rgba(60,40,25,.78); color:#fff; font-size:.72rem; font-weight:700;
+  padding:2px 8px; border-radius:999px; pointer-events:none; }
 .mp-item figcaption { margin-top:5px; font-weight:700; font-size:.9rem; color:#5C4A3A; }
 </style>
 <div class="mp-grid">"""
@@ -1304,6 +1321,7 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
 # 시작월 이후의 달은 다음 해 연도로 셉니다. (예: 12월 시작 -> 2026-12 는 2027년도)
 FISCAL_START_MONTH = 12
 FISCAL_MONTH_ORDER = [(FISCAL_START_MONTH - 1 + i) % 12 + 1 for i in range(12)]
+SCHEDULE_SLOTS = [ANNUAL_SLOT] + FISCAL_MONTH_ORDER  # 맨 앞이 연간일정(2장), 이어서 회계연도 순서의 12개 달
 
 
 def fiscal_year_series(dates) -> pd.Series:
@@ -3081,41 +3099,60 @@ if meeting_names:
         with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
             pick_month = st.selectbox(
                 "달 선택",
-                FISCAL_MONTH_ORDER,
-                format_func=lambda m: f"{month_year(fy_pick, m)}년 {m}월" + ("  ✅ 등록됨" if m in month_photos else ""),
+                SCHEDULE_SLOTS,
+                format_func=lambda m: (
+                    (f"연간일정 (사진 2장){'  ✅ ' + str(sum(k in month_photos for k in (ANNUAL_SLOT, ANNUAL_SLOT_2))) + '장 등록됨' if ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos else ''}")
+                    if m == ANNUAL_SLOT
+                    else f"{month_year(fy_pick, m)}년 {m}월" + ("  ✅ 등록됨" if m in month_photos else "")
+                ),
                 key=f"monthly_month_{fy_pick}",
             )
-            up = st.file_uploader(
-                "월간일정 사진 선택 (한 장)",
+            is_annual = pick_month == ANNUAL_SLOT
+            up_raw = st.file_uploader(
+                "연간일정 사진 선택 (최대 2장, 한꺼번에 선택)" if is_annual else "월간일정 사진 선택 (한 장)",
                 type=["png", "jpg", "jpeg", "webp"],
-                accept_multiple_files=False,
+                accept_multiple_files=is_annual,
                 key=f"monthly_up_{fy_pick}_{pick_month}",
             )
+            up_files = list(up_raw) if is_annual and up_raw else ([up_raw] if up_raw and not is_annual else [])
             btn_save_col, btn_del_col = st.columns(2)
             with btn_save_col:
                 if st.button("💾 사진 저장", key=f"monthly_save_{fy_pick}_{pick_month}"):
-                    if up is None:
+                    if not up_files:
                         st.warning("먼저 사진을 선택해 주세요.")
+                    elif is_annual and len(up_files) > 2:
+                        st.warning("연간일정 사진은 최대 2장까지 올릴 수 있습니다.")
                     else:
                         monthly_saved = False
                         try:
-                            save_monthly_photo(fy_pick, pick_month, up)
+                            if is_annual:
+                                # 올린 장수만큼 첫째·둘째 장을 교체 (한 장만 올리면 둘째 장은 비움)
+                                save_monthly_photo(fy_pick, ANNUAL_SLOT, up_files[0])
+                                if len(up_files) > 1:
+                                    save_monthly_photo(fy_pick, ANNUAL_SLOT_2, up_files[1])
+                                else:
+                                    delete_monthly_photo(fy_pick, ANNUAL_SLOT_2)
+                            else:
+                                save_monthly_photo(fy_pick, pick_month, up_files[0])
                             monthly_saved = True
                         except Exception as e:
                             st.error(f"사진을 저장하지 못했습니다: {e}")
                         if monthly_saved:
-                            st.success(f"{pick_month}월 일정 사진을 저장했습니다.")
+                            st.success("연간일정 사진을 저장했습니다." if is_annual else f"{pick_month}월 일정 사진을 저장했습니다.")
                             st.rerun()
             with btn_del_col:
-                if pick_month in month_photos and st.button("🗑️ 이 달 사진 삭제", key=f"monthly_del_{fy_pick}_{pick_month}"):
+                has_photo = (ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos) if is_annual else pick_month in month_photos
+                if has_photo and st.button("🗑️ 사진 삭제", key=f"monthly_del_{fy_pick}_{pick_month}"):
                     monthly_deleted = False
                     try:
                         delete_monthly_photo(fy_pick, pick_month)
+                        if is_annual:
+                            delete_monthly_photo(fy_pick, ANNUAL_SLOT_2)
                         monthly_deleted = True
                     except Exception as e:
                         st.error(f"사진을 삭제하지 못했습니다: {e}")
                     if monthly_deleted:
-                        st.success(f"{pick_month}월 일정 사진을 삭제했습니다.")
+                        st.success("연간일정 사진을 삭제했습니다." if is_annual else f"{pick_month}월 일정 사진을 삭제했습니다.")
                         st.rerun()
 else:
     st.title("🌻 동행수첩")
