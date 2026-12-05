@@ -2539,14 +2539,16 @@ if meeting_names:
         date_with_day = format_date_with_weekday(date_str)
         saved_photos = load_photos(selected_meeting, date_str)
 
-        with st.expander(f"📸 모임 사진 올리기 · 보기 (이 날짜 {len(saved_photos)}장)"):
+        photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
+        with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(st.session_state.get("photo_open"))):
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
                 type=["png", "jpg", "jpeg", "webp"],
                 accept_multiple_files=True,
-                key=f"photo_{selected_meeting}_{meeting_date}",
+                key=f"photo_{selected_meeting}_{meeting_date}_{photo_gen}",
             )
             if group_photos:
+                st.session_state["photo_open"] = True
                 st.write("📷 **새로 선택한 사진 미리보기 및 DB 저장**")
                 selected_files = group_photos[:3]
                 if len(group_photos) > 3:
@@ -2565,7 +2567,9 @@ if meeting_names:
                     except Exception as e:
                         st.error(f"사진을 저장하지 못했습니다: {e}")
                     if photos_saved:
-                        st.success(f"{date_with_day} 모임 사진이 Storage 및 DB에 저장되었습니다!")
+                        st.session_state["photo_gen"] = photo_gen + 1
+                        st.session_state["photo_open"] = True
+                        st.toast(f"📷 {date_with_day} 모임 사진이 저장되었습니다!", icon="✅")
                         st.rerun()
 
             st.write(f"🖼️ **저장된 모임 사진 ({date_with_day})**")
