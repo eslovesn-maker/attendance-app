@@ -1829,7 +1829,7 @@ PHOTO_PICKER_JS = """
   // 안드로이드에서 accept 가 image/* 이면 '사진 선택' 화면(여러 장 선택 가능)이 열립니다.
   function fix() {
     doc.querySelectorAll('[data-testid="stFileUploader"]').forEach(function (u) {
-      if ((u.innerText || '').indexOf('모임 단체 사진') < 0) return;
+      if ((u.textContent || '').indexOf('모임 단체 사진') < 0) return;
       var inp = u.querySelector('input[type=file]');
       if (inp) { inp.setAttribute('accept', 'image/*'); inp.multiple = true; }
     });
