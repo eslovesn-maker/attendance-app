@@ -2591,38 +2591,39 @@ if meeting_names:
             components.html(PHOTO_PICKER_JS, height=0)
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
-            st.caption("한 번에 최대 3장까지 선택할 수 있어요. 고른 뒤 아래 저장 버튼을 한 번만 누르세요.")
+            st.caption("한 번에 최대 3장까지 선택할 수 있어요. 고르면 바로 저장돼요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
                 accept_multiple_files=True,
                 key=f"photo_{selected_meeting}_{meeting_date}_{photo_gen}",
             )
             if group_photos:
+                # 사진을 고르면 바로 저장합니다. (저장 버튼 없음) 같은 사진이 두 번 저장되지 않도록 저장한 파일을 기억해 둡니다.
                 st.session_state["photo_open"] = True
-                st.write("📷 **새로 선택한 사진 미리보기 및 DB 저장**")
+                done_key = f"photo_done_{selected_meeting}_{date_str}_{photo_gen}"
+                done_ids = st.session_state.setdefault(done_key, [])
                 selected_files = group_photos[:3]
                 if len(group_photos) > 3:
-                    st.caption("최대 3장까지만 저장됩니다. 앞의 3장이 선택되었습니다.")
-                preview_cols = st.columns(len(selected_files))
-                for idx, photo in enumerate(selected_files):
-                    with preview_cols[idx]:
-                        try:
-                            st.image(_prepare_schedule_image(photo.getvalue())[0], caption=f"미리보기 {idx+1} ({date_with_day})", use_container_width=True)
-                        except Exception:
-                            st.caption(f"미리보기 {idx+1}: {photo.name}")
-
-                if st.button("📷 선택한 사진 저장하기", key=f"save_photo_{selected_meeting}_{date_str}"):
-                    photos_saved = False
+                    st.caption("최대 3장까지만 저장됩니다. 앞의 3장이 저장 대상입니다.")
+                new_saved = 0
+                for photo in selected_files:
+                    fid = f"{getattr(photo, 'file_id', '')}|{photo.name}|{photo.size}"
+                    if fid in done_ids:
+                        continue
                     try:
-                        for photo in selected_files:
+                        with st.spinner(f"사진 저장 중… ({photo.name})"):
                             upload_and_save_photo(photo, selected_meeting, date_str)
-                        photos_saved = True
+                        done_ids.append(fid)
+                        new_saved += 1
                     except Exception as e:
-                        st.error(f"사진을 저장하지 못했습니다: {e}")
-                    if photos_saved:
+                        st.error(f"사진을 저장하지 못했습니다 ({photo.name}): {e}")
+                if new_saved:
+                    st.toast(f"📷 사진 {new_saved}장이 저장되었습니다!", icon="✅")
+                    st.rerun()
+                if done_ids:
+                    st.success(f"✅ {len(done_ids)}장 저장되었습니다.")
+                    if st.button("➕ 다른 사진 더 올리기", key=f"more_photo_{selected_meeting}_{date_str}"):
                         st.session_state["photo_gen"] = photo_gen + 1
-                        st.session_state["photo_open"] = True
-                        st.toast(f"📷 {date_with_day} 모임 사진이 저장되었습니다!", icon="✅")
                         st.rerun()
 
             st.write(f"🖼️ **저장된 모임 사진 ({date_with_day})**")
