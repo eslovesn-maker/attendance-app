@@ -1255,7 +1255,10 @@ LIGHTBOX_JS = """
   function onClick(e) {
     var t = e.target && e.target.closest ? e.target.closest('img.mp-thumb') : null;
     if (!t) return;
-    list = Array.prototype.slice.call(doc.querySelectorAll('img.mp-thumb'));
+    var inPh = !!t.closest('.ph-card');  // 모임 사진끼리 / 월간일정 사진끼리만 넘겨 보기
+    list = Array.prototype.slice.call(doc.querySelectorAll('img.mp-thumb')).filter(function (x) {
+      return !!x.closest('.ph-card') === inPh;
+    });
     if (!list.length) return;
     if (!overlay) build();
     doc.__mpPrevOverflow = doc.body.style.overflow;
@@ -1296,6 +1299,21 @@ def _mp_img(url: str, label: str, hidden: bool = False) -> str:
     style = " style='display:none'" if hidden else ""
     lazy = "" if hidden else " loading='lazy'"
     return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}'{lazy}{style}>"
+
+
+PHOTO_CSS = """
+<style>
+.ph-card { margin:0 0 6px; text-align:center; }
+.ph-card img.mp-thumb { width:100%; aspect-ratio:4/3; object-fit:cover; object-position:top center; border-radius:12px;
+  display:block; border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); cursor:zoom-in; }
+.ph-card figcaption { margin-top:4px; font-size:.78rem; color:#7A6A5B; }
+</style>
+"""
+
+
+def photo_card_html(url: str, caption: str) -> str:
+    """가로 사진 비율(4:3)로 통일해 보여 줍니다. 세로 사진은 아래쪽이 잘려 보이고, 눌러서 크게 보면 전체가 나옵니다."""
+    return f"<figure class='ph-card'>{_mp_img(url, html.escape(caption, quote=True))}<figcaption>{html.escape(caption)}</figcaption></figure>"
 
 
 def render_annual_card(photos: dict) -> None:
@@ -2571,6 +2589,8 @@ if meeting_names:
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(st.session_state.get("photo_open"))):
             components.html(PHOTO_PICKER_JS, height=0)
+            components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
+            st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
             st.caption("한 번에 최대 3장까지 선택할 수 있어요. 고른 뒤 아래 저장 버튼을 한 번만 누르세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
@@ -2610,10 +2630,9 @@ if meeting_names:
                 photo_cols = st.columns(3)
                 for idx, p_row in enumerate(saved_photos):
                     with photo_cols[idx % 3]:
-                        st.image(
-                            p_row["photo_url"],
-                            caption=f"저장된 사진 {idx+1} ({format_date_with_weekday(p_row['record_date'])})",
-                            use_container_width=True,
+                        st.markdown(
+                            photo_card_html(p_row["photo_url"], f"저장된 사진 {idx+1} ({format_date_with_weekday(p_row['record_date'])})"),
+                            unsafe_allow_html=True,
                         )
                         if st.button("🗑️ 사진 삭제", key=f"del_photo_{p_row['id']}"):
                             photo_deleted = False
@@ -2633,10 +2652,9 @@ if meeting_names:
                 gallery_cols = st.columns(3)
                 for idx, g_row in enumerate(all_meeting_photos):
                     with gallery_cols[idx % 3]:
-                        st.image(
-                            g_row["photo_url"],
-                            caption=f"{format_date_with_weekday(g_row['record_date'])} (#{idx+1})",
-                            use_container_width=True,
+                        st.markdown(
+                            photo_card_html(g_row["photo_url"], f"{format_date_with_weekday(g_row['record_date'])} (#{idx+1})"),
+                            unsafe_allow_html=True,
                         )
 
 
