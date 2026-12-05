@@ -1767,7 +1767,7 @@ def render_birthday_alerts(all_birthdays: list[dict], alert_days: int = 7) -> No
         st.info(f"🎈 **다가오는 구원생일({alert_days}일 이내):** {items_text}")
 
 
-SIDEBAR_AUTOHIDE_SEC = 20  # 사이드바를 마지막으로 만진 뒤 이 시간(초)이 지나면 자동으로 접힘
+SIDEBAR_AUTOHIDE_SEC = 5  # 사이드바를 마지막으로 만진 뒤 이 시간(초)이 지나면 자동으로 접힘
 SIDEBAR_AUTOHIDE_JS = """
 <script>
 (function () {
@@ -1788,6 +1788,21 @@ SIDEBAR_AUTOHIDE_JS = """
               doc.querySelector('[data-testid="stSidebarCollapseButton"] button');
     if (btn) btn.click();
   }
+  // 사이드바 너비 조절(드래그) 기능 끄기
+  function noResize() {
+    try {
+      if (!doc.getElementById('att-no-resize')) {
+        var st = doc.createElement('style'); st.id = 'att-no-resize';
+        st.textContent = '[data-testid="stSidebar"] div[style*="col-resize"],[data-testid="stSidebarResizeHandle"],[data-testid="stSidebarResizer"]{display:none !important;pointer-events:none !important;}';
+        doc.head.appendChild(st);
+      }
+      var sb = sidebar();
+      if (sb) sb.querySelectorAll('div').forEach(function (d) {
+        if (P.getComputedStyle(d).cursor === 'col-resize') { d.style.display = 'none'; d.style.pointerEvents = 'none'; }
+      });
+    } catch (e) {}
+  }
+  noResize();
   function arm() { clearTimeout(timer); timer = setTimeout(collapse, SEC * 1000); }
   var ev = ['touchstart', 'mousedown', 'keydown', 'input', 'scroll'];
   function onAct(e) {
@@ -1796,7 +1811,7 @@ SIDEBAR_AUTOHIDE_JS = """
   }
   ev.forEach(function (n) { doc.addEventListener(n, onAct, true); });
   arm();
-  var poll = setInterval(function () { if (isOpen() && !timer) arm(); }, 3000);
+  var poll = setInterval(function () { noResize(); if (isOpen() && !timer) arm(); }, 3000);
   P.__sbAutoStop = function () {
     clearTimeout(timer); clearInterval(poll);
     ev.forEach(function (n) { doc.removeEventListener(n, onAct, true); });
@@ -2587,7 +2602,7 @@ if meeting_names:
         saved_photos = load_photos(selected_meeting, date_str)
 
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
-        with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(st.session_state.get("photo_open"))):
+        with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(PHOTO_PICKER_JS, height=0)
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
