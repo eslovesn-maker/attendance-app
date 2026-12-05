@@ -2664,14 +2664,20 @@ if meeting_names:
 
             all_meeting_photos = load_photos(selected_meeting)
             if all_meeting_photos:
-                st.write(f"🗂️ **'{selected_meeting}' 날짜별 사진 갤러리 (총 {len(all_meeting_photos)}장)**")
-                gallery_cols = st.columns(3)
-                for idx, g_row in enumerate(all_meeting_photos):
-                    with gallery_cols[idx % 3]:
-                        st.markdown(
-                            photo_card_html(g_row["photo_url"], f"{format_date_with_weekday(g_row['record_date'])} (#{idx+1})"),
-                            unsafe_allow_html=True,
-                        )
+                # 접이식 칸 안에 접이식 칸은 만들 수 없어서, 켜고 끄는 스위치로 접어 둡니다.
+                show_gallery = (
+                    st.toggle(f"🗂️ 날짜별 사진 갤러리 보기 (총 {len(all_meeting_photos)}장)", key=f"gallery_on_{selected_meeting}")
+                    if hasattr(st, "toggle")
+                    else st.checkbox(f"🗂️ 날짜별 사진 갤러리 보기 (총 {len(all_meeting_photos)}장)", key=f"gallery_on_{selected_meeting}")
+                )
+                if show_gallery:
+                    gallery_cols = st.columns(3)
+                    for idx, g_row in enumerate(all_meeting_photos):
+                        with gallery_cols[idx % 3]:
+                            st.markdown(
+                                photo_card_html(g_row["photo_url"], f"{format_date_with_weekday(g_row['record_date'])} (#{idx+1})"),
+                                unsafe_allow_html=True,
+                            )
 
 
         st.write("### 🌷 멤버별 출석 체크")
