@@ -1008,16 +1008,20 @@ def save_attendance_records(
 
 
 def upload_and_save_photo(uploaded_file, meeting_name: str, record_date: str) -> None:
-    ext = uploaded_file.name.split(".")[-1].lower() if "." in uploaded_file.name else "png"
-    if ext not in ("png", "jpg", "jpeg", "webp"):
-        ext = "png"
+    # 태블릿 앨범 사진은 크고(HEIC·확장자 없음 등) 형식이 제각각이라, 읽어서 JPEG 로 통일해 저장합니다.
+    raw = uploaded_file.getvalue()
+    try:
+        import io
+        from PIL import Image
 
-    content_type = uploaded_file.type or f"image/{ext}"
+        Image.open(io.BytesIO(raw)).verify()
+    except Exception:
+        raise ValueError("이미지로 읽을 수 없는 파일입니다. (HEIC 등 지원되지 않는 형식일 수 있어요. 카메라 설정에서 JPG로 찍거나 다른 사진을 선택해 주세요)")
+    file_bytes, ext, content_type = _prepare_schedule_image(raw)
     # 모임마다 같은 폴더를 쓰도록 모임 이름에서 고정된 폴더명을 만듦 (한글 경로 문제 방지)
     safe_meeting = hashlib.sha1(meeting_name.encode("utf-8")).hexdigest()[:8]
     storage_path = f"{safe_meeting}/{record_date}/{uuid.uuid4().hex}.{ext}"
 
-    file_bytes = uploaded_file.getvalue()
     supabase.storage.from_(PHOTO_BUCKET).upload(
         path=storage_path,
         file=file_bytes,
@@ -1101,6 +1105,12 @@ def _prepare_schedule_image(raw: bytes) -> tuple[bytes, str, str]:
         import io
         from PIL import Image, ImageOps
 
+        try:  # 아이폰/갤럭시 HEIC 사진도 읽을 수 있으면 읽기 (pillow-heif 가 설치된 경우)
+            from pillow_heif import register_heif_opener
+
+            register_heif_opener()
+        except Exception:
+            pass
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
         if img.mode in ("RGBA", "LA", "P"):
             img = img.convert("RGBA")
@@ -2543,7 +2553,6 @@ if meeting_names:
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(st.session_state.get("photo_open"))):
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
-                type=["png", "jpg", "jpeg", "webp"],
                 accept_multiple_files=True,
                 key=f"photo_{selected_meeting}_{meeting_date}_{photo_gen}",
             )
@@ -2556,7 +2565,10 @@ if meeting_names:
                 preview_cols = st.columns(len(selected_files))
                 for idx, photo in enumerate(selected_files):
                     with preview_cols[idx]:
-                        st.image(photo, caption=f"미리보기 {idx+1} ({date_with_day})", use_container_width=True)
+                        try:
+                            st.image(_prepare_schedule_image(photo.getvalue())[0], caption=f"미리보기 {idx+1} ({date_with_day})", use_container_width=True)
+                        except Exception:
+                            st.caption(f"미리보기 {idx+1}: {photo.name}")
 
                 if st.button("📷 선택한 사진 저장하기", key=f"save_photo_{selected_meeting}_{date_str}"):
                     photos_saved = False
