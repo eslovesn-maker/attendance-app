@@ -1008,16 +1008,13 @@ def save_attendance_records(
 
 
 def upload_and_save_photo(uploaded_file, meeting_name: str, record_date: str) -> None:
-    # 태블릿 앨범 사진은 크고(HEIC·확장자 없음 등) 형식이 제각각이라, 읽어서 JPEG 로 통일해 저장합니다.
-    raw = uploaded_file.getvalue()
-    try:
-        import io
-        from PIL import Image
-
-        Image.open(io.BytesIO(raw)).verify()
-    except Exception:
-        raise ValueError("이미지로 읽을 수 없는 파일입니다. (HEIC 등 지원되지 않는 형식일 수 있어요. 카메라 설정에서 JPG로 찍거나 다른 사진을 선택해 주세요)")
-    file_bytes, ext, content_type = _prepare_schedule_image(raw)
+    # 화질 보존: 사진을 줄이거나 변환하지 않고 원본 그대로 저장합니다.
+    file_bytes = uploaded_file.getvalue()
+    name = uploaded_file.name or ""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in ("png", "jpg", "jpeg", "webp", "heic", "heif", "gif"):
+        ext = "png" if file_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "jpg"
+    content_type = uploaded_file.type or {"jpg": "image/jpeg"}.get(ext, f"image/{ext}")
     # 모임마다 같은 폴더를 쓰도록 모임 이름에서 고정된 폴더명을 만듦 (한글 경로 문제 방지)
     safe_meeting = hashlib.sha1(meeting_name.encode("utf-8")).hexdigest()[:8]
     storage_path = f"{safe_meeting}/{record_date}/{uuid.uuid4().hex}.{ext}"
@@ -1790,6 +1787,28 @@ SIDEBAR_AUTOHIDE_JS = """
 </script>
 """.replace("__SEC__", str(SIDEBAR_AUTOHIDE_SEC))
 
+PHOTO_PICKER_JS = """
+<script>
+(function () {
+  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  if (P.__photoPickStop) { try { P.__photoPickStop(); } catch (e) {} }
+  var doc = P.document;
+  // 안드로이드에서 accept 가 image/* 이면 '사진 선택' 화면(여러 장 선택 가능)이 열립니다.
+  function fix() {
+    doc.querySelectorAll('[data-testid="stFileUploader"]').forEach(function (u) {
+      if ((u.innerText || '').indexOf('모임 단체 사진') < 0) return;
+      var inp = u.querySelector('input[type=file]');
+      if (inp) { inp.setAttribute('accept', 'image/*'); inp.multiple = true; }
+    });
+  }
+  fix();
+  var mo = new P.MutationObserver(fix);
+  mo.observe(doc.body, { childList: true, subtree: true });
+  P.__photoPickStop = function () { mo.disconnect(); };
+})();
+</script>
+"""
+
 ABSENT_ALERT_STREAK = 2  # 최근 모임부터 이 횟수 이상 연속 불참하면 알림
 
 
@@ -2551,6 +2570,8 @@ if meeting_names:
 
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(st.session_state.get("photo_open"))):
+            components.html(PHOTO_PICKER_JS, height=0)
+            st.caption("한 번에 최대 3장까지 선택할 수 있어요. 고른 뒤 아래 저장 버튼을 한 번만 누르세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
                 accept_multiple_files=True,
