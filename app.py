@@ -1055,6 +1055,9 @@ MONTHLY_FOLDER = "monthly"
 # 연간일정은 한 칸에 사진 두 장: '달 번호' 0(첫째 장)과 13(둘째 장)을 빌려 저장 (파일 이름 00-..., 13-...)
 ANNUAL_SLOT = 0
 ANNUAL_SLOT_2 = 13
+MEETING_SLOT = 14  # 모임일정(한 장): 파일 이름 14-...
+CHURCH_SLOT = 15  # 교회전체행사(한 장): 파일 이름 15-...
+SINGLE_SLOT_NAMES = {MEETING_SLOT: "모임일정", CHURCH_SLOT: "교회전체행사"}
 
 
 def monthly_folder(fy: int) -> str:
@@ -1282,7 +1285,7 @@ MP_CSS = """
 .mp-grid { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin:6px 0 4px; }
 @media (max-width: 640px) { .mp-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 .mp-item { margin:0; text-align:center; }
-.mp-annual { max-width:140px; margin-left:auto; }
+.mp-annual { max-width:140px; margin:0 auto; }
 .mp-item img.mp-thumb, .mp-item .mp-empty { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; display:block;
   border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); }
 .mp-item img.mp-thumb { cursor:zoom-in; }
@@ -1317,7 +1320,7 @@ def photo_card_html(url: str, caption: str) -> str:
 
 
 def render_annual_card(photos: dict) -> None:
-    """연간일정 카드(작게, 화면 오른쪽 위). 사진이 두 장이어도 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음."""
+    """연간일정 카드(작게, 화면 왼쪽 위). 사진이 두 장이어도 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음."""
     urls = [u for u in (photos.get(ANNUAL_SLOT), photos.get(ANNUAL_SLOT_2)) if u]
     if urls:
         body = _mp_img(urls[0], "연간일정" + (" 1" if len(urls) > 1 else ""))
@@ -1328,6 +1331,17 @@ def render_annual_card(photos: dict) -> None:
         body = "<div class='mp-empty'>사진 없음</div>"
     st.markdown(
         MP_CSS + f"<figure class='mp-item mp-annual'>{body}<figcaption>연간일정</figcaption></figure>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_single_card(photos: dict, slot: int) -> None:
+    """모임일정 · 교회전체행사 카드(작게, 위쪽 줄). 사진 한 장."""
+    name = SINGLE_SLOT_NAMES[slot]
+    url = photos.get(slot)
+    body = _mp_img(url, name) if url else "<div class='mp-empty'>사진 없음</div>"
+    st.markdown(
+        MP_CSS + f"<figure class='mp-item mp-annual'>{body}<figcaption>{name}</figcaption></figure>",
         unsafe_allow_html=True,
     )
 
@@ -1351,7 +1365,7 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
 # 시작월 이후의 달은 다음 해 연도로 셉니다. (예: 12월 시작 -> 2026-12 는 2027년도)
 FISCAL_START_MONTH = 12
 FISCAL_MONTH_ORDER = [(FISCAL_START_MONTH - 1 + i) % 12 + 1 for i in range(12)]
-SCHEDULE_SLOTS = [ANNUAL_SLOT] + FISCAL_MONTH_ORDER  # 맨 앞이 연간일정(2장), 이어서 회계연도 순서의 12개 달
+SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 모임일정(1장), 이어서 회계연도 순서의 12개 달
 
 
 def fiscal_year_series(dates) -> pd.Series:
@@ -1838,6 +1852,40 @@ PHOTO_PICKER_JS = """
   var mo = new P.MutationObserver(fix);
   mo.observe(doc.body, { childList: true, subtree: true });
   P.__photoPickStop = function () { mo.disconnect(); };
+})();
+</script>
+"""
+
+TAB_MEMORY_JS = """
+<script>
+(function () {
+  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  var doc = P.document, KEY = 'att_last_tab';
+  var SEL = '[role="tablist"] [role="tab"], [data-baseweb="tab-list"] [role="tab"]';
+  function tabs() { return Array.prototype.slice.call(doc.querySelectorAll(SEL)); }
+  function save(e) {
+    var b = e.target && e.target.closest ? e.target.closest(SEL) : null;
+    if (!b) return;
+    var i = tabs().indexOf(b);
+    if (i >= 0) { try { P.localStorage.setItem(KEY, String(i)); } catch (x) {} }
+  }
+  if (P.__tabMemStop) { try { P.__tabMemStop(); } catch (e) {} }
+  doc.addEventListener('click', save, true);
+  var poll = null;
+  P.__tabMemStop = function () { doc.removeEventListener('click', save, true); if (poll) clearInterval(poll); };
+  // 앱을 처음 열 때(페이지가 새로 불러와질 때) 한 번만, 마지막에 보던 탭으로 이동
+  if (P.__tabRestored) return;
+  var want = -1;
+  try { want = parseInt(P.localStorage.getItem(KEY), 10); } catch (x) {}
+  if (!(want > 0)) { P.__tabRestored = true; return; }
+  var tries = 0;
+  poll = setInterval(function () {
+    var list = tabs(); tries++;
+    if (list.length > want) {
+      clearInterval(poll); poll = null; P.__tabRestored = true;
+      if (list[want].getAttribute('aria-selected') !== 'true') list[want].click();
+    } else if (tries > 50) { clearInterval(poll); poll = null; P.__tabRestored = true; }
+  }, 200);
 })();
 </script>
 """
@@ -2512,6 +2560,7 @@ if meeting_names:
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         ["📝 출석", "📈 현황", "🎂 구원생일", "👥 인원", "📅 일정"]
     )
+    components.html(TAB_MEMORY_JS, height=0)  # 마지막에 본 탭 기억
     components.html(SIDEBAR_AUTOHIDE_JS, height=0)  # 일정 시간 뒤 사이드바 자동 접힘
     components.html(SWIPE_TABS_JS, height=0)  # 좌우 스와이프로 탭 이동 (+ 전환 애니메이션)
 
@@ -3376,7 +3425,7 @@ if meeting_names:
     with tab5:
         components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
 
-        top_left, top_right = st.columns([5, 1.4])  # 오른쪽 위 작은 칸에 연간일정
+        top_annual, top_church, top_left, top_right = st.columns([1.4, 1.4, 2.8, 1.4])  # 연간일정 · 교회전체행사 · 제목 · 모임일정
         this_fy = current_fiscal_year()
         today_kst = datetime.datetime.now(KST)
         # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
@@ -3403,8 +3452,12 @@ if meeting_names:
             st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음으로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
 
         month_photos = load_monthly_photos(fy_pick)
-        with top_right:
+        with top_annual:
             render_annual_card(month_photos)
+        with top_church:
+            render_single_card(month_photos, CHURCH_SLOT)
+        with top_right:
+            render_single_card(month_photos, MEETING_SLOT)
         render_monthly_grid(month_photos, fy_pick)
 
         with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
@@ -3414,13 +3467,15 @@ if meeting_names:
                 format_func=lambda m: (
                     (f"연간일정 (사진 2장){'  ✅ ' + str(sum(k in month_photos for k in (ANNUAL_SLOT, ANNUAL_SLOT_2))) + '장 등록됨' if ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos else ''}")
                     if m == ANNUAL_SLOT
+                    else (f"{SINGLE_SLOT_NAMES[m]} (사진 1장)" + ("  ✅ 등록됨" if m in month_photos else ""))
+                    if m in SINGLE_SLOT_NAMES
                     else f"{month_year(fy_pick, m)}년 {m}월" + ("  ✅ 등록됨" if m in month_photos else "")
                 ),
                 key=f"monthly_month_{fy_pick}",
             )
             is_annual = pick_month == ANNUAL_SLOT
             up_raw = st.file_uploader(
-                "연간일정 사진 선택 (최대 2장, 한꺼번에 선택)" if is_annual else "월간일정 사진 선택 (한 장)",
+                "연간일정 사진 선택 (최대 2장, 한꺼번에 선택)" if is_annual else f"{SINGLE_SLOT_NAMES[pick_month]} 사진 선택 (한 장)" if pick_month in SINGLE_SLOT_NAMES else "월간일정 사진 선택 (한 장)",
                 type=["png", "jpg", "jpeg", "webp"],
                 accept_multiple_files=is_annual,
                 key=f"monthly_up_{fy_pick}_{pick_month}",
@@ -3449,7 +3504,7 @@ if meeting_names:
                         except Exception as e:
                             st.error(f"사진을 저장하지 못했습니다: {e}")
                         if monthly_saved:
-                            st.success("연간일정 사진을 저장했습니다." if is_annual else f"{pick_month}월 일정 사진을 저장했습니다.")
+                            st.success("연간일정 사진을 저장했습니다." if is_annual else (f"{SINGLE_SLOT_NAMES[pick_month]} 사진을 저장했습니다." if pick_month in SINGLE_SLOT_NAMES else f"{pick_month}월 일정 사진을 저장했습니다."))
                             st.rerun()
             with btn_del_col:
                 has_photo = (ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos) if is_annual else pick_month in month_photos
@@ -3463,7 +3518,7 @@ if meeting_names:
                     except Exception as e:
                         st.error(f"사진을 삭제하지 못했습니다: {e}")
                     if monthly_deleted:
-                        st.success("연간일정 사진을 삭제했습니다." if is_annual else f"{pick_month}월 일정 사진을 삭제했습니다.")
+                        st.success("연간일정 사진을 삭제했습니다." if is_annual else (f"{SINGLE_SLOT_NAMES[pick_month]} 사진을 삭제했습니다." if pick_month in SINGLE_SLOT_NAMES else f"{pick_month}월 일정 사진을 삭제했습니다."))
                         st.rerun()
 else:
     st.title("🌻 동행수첩")
