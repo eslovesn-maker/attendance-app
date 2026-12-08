@@ -1319,7 +1319,7 @@ def photo_card_html(url: str, caption: str) -> str:
     return f"<figure class='ph-card'>{_mp_img(url, html.escape(caption, quote=True))}<figcaption>{html.escape(caption)}</figcaption></figure>"
 
 
-def render_annual_card(photos: dict) -> None:
+def annual_card_html(photos: dict) -> str:
     """연간일정 카드(작게, 화면 왼쪽 위). 사진이 두 장이어도 첫 장만 보이고, 눌러서 전체 화면으로 열면 두 장을 넘겨 볼 수 있음."""
     urls = [u for u in (photos.get(ANNUAL_SLOT), photos.get(ANNUAL_SLOT_2)) if u]
     if urls:
@@ -1329,19 +1329,25 @@ def render_annual_card(photos: dict) -> None:
             body = f"<div style='position:relative'>{body}<span class='mp-badge'>{len(urls)}장</span></div>"
     else:
         body = "<div class='mp-empty'>사진 없음</div>"
-    st.markdown(
-        MP_CSS + f"<figure class='mp-item mp-annual'>{body}<figcaption>연간일정</figcaption></figure>",
-        unsafe_allow_html=True,
-    )
+    return f"<figure class='mp-item mp-annual'>{body}<figcaption>연간일정</figcaption></figure>"
 
 
-def render_single_card(photos: dict, slot: int) -> None:
+def single_card_html(photos: dict, slot: int) -> str:
     """모임일정 · 교회전체행사 카드(작게, 위쪽 줄). 사진 한 장."""
     name = SINGLE_SLOT_NAMES[slot]
     url = photos.get(slot)
     body = _mp_img(url, name) if url else "<div class='mp-empty'>사진 없음</div>"
+    return f"<figure class='mp-item mp-annual'>{body}<figcaption>{name}</figcaption></figure>"
+
+
+def render_top_cards(photos: dict) -> None:
+    """연간일정 · 교회전체행사 · 연간모임일정을 한 줄로 붙여서 오른쪽에 모아 보여 줍니다."""
+    cards = annual_card_html(photos) + single_card_html(photos, CHURCH_SLOT) + single_card_html(photos, MEETING_SLOT)
     st.markdown(
-        MP_CSS + f"<figure class='mp-item mp-annual'>{body}<figcaption>{name}</figcaption></figure>",
+        MP_CSS + "<style>.mp-top { display:flex; justify-content:flex-end; gap:10px; }"
+        ".mp-top .mp-annual { width:112px; max-width:112px; margin:0; flex:0 0 auto; }"
+        ".mp-top figcaption { font-size:.8rem; white-space:nowrap; }</style>"
+        f'<div class="mp-top">{cards}</div>',
         unsafe_allow_html=True,
     )
 
@@ -3425,7 +3431,7 @@ if meeting_names:
     with tab5:
         components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
 
-        top_left, top_annual, top_church, top_right = st.columns([3.2, 1.4, 1.4, 1.4], gap="small")  # 제목 | 오른쪽에 연간일정 · 교회전체행사 · 연간모임일정
+        top_left, top_right = st.columns([2, 3], gap="small")  # 제목 | 오른쪽에 연간일정 · 교회전체행사 · 연간모임일정
         this_fy = current_fiscal_year()
         today_kst = datetime.datetime.now(KST)
         # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
@@ -3452,12 +3458,8 @@ if meeting_names:
             st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음으로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
 
         month_photos = load_monthly_photos(fy_pick)
-        with top_annual:
-            render_annual_card(month_photos)
-        with top_church:
-            render_single_card(month_photos, CHURCH_SLOT)
         with top_right:
-            render_single_card(month_photos, MEETING_SLOT)
+            render_top_cards(month_photos)
         render_monthly_grid(month_photos, fy_pick)
 
         with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
