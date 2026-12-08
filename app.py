@@ -1055,9 +1055,9 @@ MONTHLY_FOLDER = "monthly"
 # 연간일정은 한 칸에 사진 두 장: '달 번호' 0(첫째 장)과 13(둘째 장)을 빌려 저장 (파일 이름 00-..., 13-...)
 ANNUAL_SLOT = 0
 ANNUAL_SLOT_2 = 13
-MEETING_SLOT = 14  # 모임일정(한 장): 파일 이름 14-...
+MEETING_SLOT = 14  # 연간모임일정(한 장): 파일 이름 14-...
 CHURCH_SLOT = 15  # 교회전체행사(한 장): 파일 이름 15-...
-SINGLE_SLOT_NAMES = {MEETING_SLOT: "모임일정", CHURCH_SLOT: "교회전체행사"}
+SINGLE_SLOT_NAMES = {MEETING_SLOT: "연간모임일정", CHURCH_SLOT: "교회전체행사"}
 
 
 def monthly_folder(fy: int) -> str:
@@ -1285,7 +1285,7 @@ MP_CSS = """
 .mp-grid { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin:6px 0 4px; }
 @media (max-width: 640px) { .mp-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 .mp-item { margin:0; text-align:center; }
-.mp-annual { max-width:140px; margin:0 auto; }
+.mp-annual { max-width:140px; margin:0 0 0 auto; }
 .mp-item img.mp-thumb, .mp-item .mp-empty { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; display:block;
   border:1px solid #EADFD0; background:#FFFDF9; box-shadow:0 1px 4px rgba(120,90,60,.12); }
 .mp-item img.mp-thumb { cursor:zoom-in; }
@@ -1365,7 +1365,7 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
 # 시작월 이후의 달은 다음 해 연도로 셉니다. (예: 12월 시작 -> 2026-12 는 2027년도)
 FISCAL_START_MONTH = 12
 FISCAL_MONTH_ORDER = [(FISCAL_START_MONTH - 1 + i) % 12 + 1 for i in range(12)]
-SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 모임일정(1장), 이어서 회계연도 순서의 12개 달
+SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 연간모임일정(1장), 이어서 회계연도 순서의 12개 달
 
 
 def fiscal_year_series(dates) -> pd.Series:
@@ -3425,7 +3425,7 @@ if meeting_names:
     with tab5:
         components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
 
-        top_annual, top_church, top_left, top_right = st.columns([1.4, 1.4, 2.8, 1.4])  # 연간일정 · 교회전체행사 · 제목 · 모임일정
+        top_left, top_annual, top_church, top_right = st.columns([3.2, 1.4, 1.4, 1.4], gap="small")  # 제목 | 오른쪽에 연간일정 · 교회전체행사 · 연간모임일정
         this_fy = current_fiscal_year()
         today_kst = datetime.datetime.now(KST)
         # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
