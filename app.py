@@ -1812,9 +1812,16 @@ SIDEBAR_AUTOHIDE_JS = """
     var sb = sidebar();
     return !!sb && sb.getAttribute('aria-expanded') !== 'false' && sb.getBoundingClientRect().width > 50;
   }
+  // 입력 중이거나 목록(팝업)이 열려 있으면 접지 않고 다시 5초를 셉니다.
+  function busy() {
+    var sb = sidebar(), a = doc.activeElement;
+    if (sb && a && sb.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    return !!doc.querySelector('[data-baseweb="popover"],[role="listbox"],[data-testid="stSidebar"] [data-baseweb="select"][aria-expanded="true"]');
+  }
   function collapse() {
     timer = null;
     if (!isOpen()) return;
+    if (busy()) { arm(); return; }
     var sb = sidebar();
     var btn = sb.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
               sb.querySelector('[data-testid="stSidebarHeader"] button') ||
@@ -1837,10 +1844,11 @@ SIDEBAR_AUTOHIDE_JS = """
   }
   noResize();
   function arm() { clearTimeout(timer); timer = setTimeout(collapse, SEC * 1000); }
-  var ev = ['touchstart', 'mousedown', 'keydown', 'input', 'scroll'];
+  var ev = ['touchstart', 'touchmove', 'mousedown', 'mousemove', 'keydown', 'input', 'scroll', 'wheel', 'click', 'focusin'];
   function onAct(e) {
-    var sb = sidebar();
-    if (sb && e.target && sb.contains(e.target)) arm();  // 사이드바를 쓰는 동안만 시간 연장
+    var sb = sidebar(), t = e.target;
+    // 사이드바 안이거나, 사이드바에서 연 목록(팝업)을 만질 때도 '조작 중'으로 봅니다.
+    if (sb && t && t.nodeType === 1 && (sb.contains(t) || (t.closest && t.closest('[data-baseweb="popover"],[role="listbox"]')))) arm();
   }
   ev.forEach(function (n) { doc.addEventListener(n, onAct, true); });
   arm();
