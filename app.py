@@ -1057,7 +1057,14 @@ ANNUAL_SLOT = 0
 ANNUAL_SLOT_2 = 13
 MEETING_SLOT = 14  # 연간모임일정(한 장): 파일 이름 14-...
 CHURCH_SLOT = 15  # 교회전체행사(한 장): 파일 이름 15-...
-SINGLE_SLOT_NAMES = {MEETING_SLOT: "연간모임일정", CHURCH_SLOT: "교회전체행사"}
+OPS_LEADER_SLOT = 16  # 구역운영계획(임원용): 파일 이름 16-...
+OPS_MEMBER_SLOT = 17  # 구역운영계획(구역식구용): 파일 이름 17-...
+SINGLE_SLOT_NAMES = {
+    OPS_LEADER_SLOT: "구역운영계획(임원용)",
+    OPS_MEMBER_SLOT: "구역운영계획(구역식구용)",
+    MEETING_SLOT: "연간모임일정",
+    CHURCH_SLOT: "교회전체행사",
+}
 
 
 def monthly_folder(fy: int) -> str:
@@ -1342,11 +1349,17 @@ def single_card_html(photos: dict, slot: int) -> str:
 
 def render_top_cards(photos: dict) -> None:
     """연간일정 · 교회전체행사 · 연간모임일정을 한 줄로 붙여서 오른쪽에 모아 보여 줍니다."""
-    cards = annual_card_html(photos) + single_card_html(photos, CHURCH_SLOT) + single_card_html(photos, MEETING_SLOT)
+    cards = (
+        annual_card_html(photos)
+        + single_card_html(photos, CHURCH_SLOT)
+        + single_card_html(photos, OPS_LEADER_SLOT)
+        + single_card_html(photos, OPS_MEMBER_SLOT)
+        + single_card_html(photos, MEETING_SLOT)
+    )
     st.markdown(
-        MP_CSS + "<style>.mp-top { display:flex; justify-content:flex-end; gap:10px; }"
-        ".mp-top .mp-annual { width:112px; max-width:112px; margin:0; flex:0 0 auto; }"
-        ".mp-top figcaption { font-size:.8rem; white-space:nowrap; }</style>"
+        MP_CSS + "<style>.mp-top { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }"
+        ".mp-top .mp-annual { width:92px; max-width:92px; margin:0; flex:0 0 auto; }"
+        ".mp-top figcaption { font-size:.74rem; line-height:1.2; white-space:normal; word-break:keep-all; }</style>"
         f'<div class="mp-top">{cards}</div>',
         unsafe_allow_html=True,
     )
@@ -1371,7 +1384,7 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
 # 시작월 이후의 달은 다음 해 연도로 셉니다. (예: 12월 시작 -> 2026-12 는 2027년도)
 FISCAL_START_MONTH = 12
 FISCAL_MONTH_ORDER = [(FISCAL_START_MONTH - 1 + i) % 12 + 1 for i in range(12)]
-SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 연간모임일정(1장), 이어서 회계연도 순서의 12개 달
+SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, OPS_LEADER_SLOT, OPS_MEMBER_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 연간모임일정(1장), 이어서 회계연도 순서의 12개 달
 
 
 def fiscal_year_series(dates) -> pd.Series:
@@ -3431,7 +3444,7 @@ if meeting_names:
     with tab5:
         components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
 
-        top_left, top_right = st.columns([2, 3], gap="small")  # 제목 | 오른쪽에 연간일정 · 교회전체행사 · 연간모임일정
+        top_left, top_right = st.columns([1.2, 3], gap="small")  # 제목 | 오른쪽에 연간일정 · 교회전체행사 · 연간모임일정
         this_fy = current_fiscal_year()
         today_kst = datetime.datetime.now(KST)
         # 새 회계연도가 시작되기 한 달 전부터는 다음 해 일정이 기본으로 보이도록 함
