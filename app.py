@@ -3504,7 +3504,10 @@ if meeting_names:
             rows_html = []
             for d_num, name, memo in entries:
                 year_txt = split_memo(memo)[0]
-                date_txt = f"{d_num}일" + (f"·{year_txt}" if year_txt else "")
+                # 예: 1.15_2006년 (20년차)  ← 년차 = 올해 - 구원 연도 (연도가 없으면 월.일만 표시)
+                date_txt = f"{m}.{d_num}"
+                if year_txt and str(year_txt).isdigit():
+                    date_txt += f"_{int(year_txt)}년 ({max(datetime.datetime.now(KST).year - int(year_txt), 0)}년차)"
                 memo_mark = f" {GIFT_ICON}" if gift_given_this_year(memo) else ""
                 tip = f"{this_year_label} 쿠폰 전달 완료" if memo_mark else ""
                 rows_html.append(
@@ -3522,9 +3525,9 @@ if meeting_names:
             ".bd-card { border:1px solid #EADFD0; border-radius:14px; background:rgba(255,253,249,.7); padding:10px 14px 8px; }"
             ".bd-head { font-weight:700; font-size:1rem; margin-bottom:8px; color:#3B2F26; }"
             ".bd-head small { font-size:.8rem; font-weight:600; color:#B0643F; }"
-            ".bd-row { display:flex; align-items:baseline; gap:4px; font-size:clamp(0.66rem, 1.9vw, 0.8rem); line-height:1.5; margin-bottom:4px; white-space:nowrap; }"
-            ".bd-row b { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }"
-            ".bd-row span { flex:0 0 auto; color:#8A7A6C; }"
+            ".bd-row { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; font-size:clamp(0.66rem, 1.9vw, 0.8rem); line-height:1.5; margin-bottom:4px; white-space:nowrap; }"
+            ".bd-row b { flex:0 1 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; }"
+            ".bd-row span { flex:0 0 auto; margin-left:auto; color:#8A7A6C; }"
             ".bd-none { font-size:.78rem; color:#9A8C7E; }"
             "@media (orientation: landscape) and (min-width: 700px) {"
             " .bd-grid { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; }"
