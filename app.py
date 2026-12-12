@@ -430,6 +430,11 @@ def _restore_cookie_from_storage() -> None:
                         var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, "value").set;
                         setter.call(inp, tok);
                         inp.dispatchEvent(new P.Event("input", {{ bubbles: true }}));
+                        // 입력칸에 엔터를 눌러 값을 서버에 확정합니다. (창에 초점이 없어도 동작)
+                        ["keydown", "keypress", "keyup"].forEach(function (t) {{
+                            inp.dispatchEvent(new P.KeyboardEvent(t, {{ key: "Enter", code: "Enter", keyCode: 13,
+                                charCode: 13, which: 13, bubbles: true, cancelable: true }}));
+                        }});
                         inp.blur();
                     }} else if (++tries > 30) {{ clearInterval(iv); }}
                 }}, 200);
