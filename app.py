@@ -1889,11 +1889,22 @@ SIDEBAR_AUTOHIDE_JS = """
 """.replace("__SEC__", str(SIDEBAR_AUTOHIDE_SEC))
 
 PHOTO_PICKER_JS = """
+<div id="pplog" style="font:12px/1.5 sans-serif;color:#555;background:#fff8e1;border-radius:8px;padding:6px 10px;white-space:pre-wrap;word-break:break-all">진단: 대기 중</div>
 <script>
 (function () {
   var P; try { P = window.parent; P.document; } catch (e) { return; }
   if (P.__photoPickStop) { try { P.__photoPickStop(); } catch (e) {} }
-  var doc = P.document;
+  var doc = P.document, box = document.getElementById('pplog'), KEY = 'pp_log';
+  function t() { var d = new Date(); return ('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2); }
+  function load() { try { return JSON.parse(P.sessionStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
+  function show() { var l = load().slice(-6); box.textContent = '진단(임시)\n' + (l.length ? l.join('\n') : '기록 없음'); }
+  function log(m) {
+    var l = load(); l.push(t() + ' ' + m); l = l.slice(-12);
+    try { P.sessionStorage.setItem(KEY, JSON.stringify(l)); } catch (e) {}
+    show();
+  }
+  show();
+  log('화면 준비됨');
   // 안드로이드에서 accept 가 image/* 이면 '사진 선택' 화면(여러 장 선택 가능)이 열립니다.
   function fix() {
     doc.querySelectorAll('[data-testid="stFileUploader"]').forEach(function (u) {
@@ -1905,7 +1916,29 @@ PHOTO_PICKER_JS = """
   fix();
   var mo = new P.MutationObserver(fix);
   mo.observe(doc.body, { childList: true, subtree: true });
-  P.__photoPickStop = function () { mo.disconnect(); };
+  function onChange(e) {
+    var el = e.target;
+    if (!el || el.type !== 'file') return;
+    var n = el.files ? el.files.length : 0, sz = [];
+    for (var i = 0; i < n; i++) sz.push(Math.round(el.files[i].size / 1024) + 'KB');
+    log('파일 선택 감지: ' + n + '장 (' + sz.join(', ') + ')');
+  }
+  doc.addEventListener('change', onChange, true);
+  function onHide() { log('페이지 이탈/숨김'); }
+  P.addEventListener('pagehide', onHide);
+  var po = null;
+  try {
+    po = new P.PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (en) {
+        if (String(en.name).indexOf('upload_file') >= 0) log('서버 전송 완료 ' + (en.responseStatus || '') + ' ' + Math.round(en.duration) + 'ms');
+      });
+    });
+    po.observe({ type: 'resource', buffered: false });
+  } catch (e) {}
+  P.__photoPickStop = function () {
+    mo.disconnect(); doc.removeEventListener('change', onChange, true);
+    P.removeEventListener('pagehide', onHide); if (po) po.disconnect();
+  };
 })();
 </script>
 """
@@ -2800,7 +2833,7 @@ if meeting_names:
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
-            components.html(PHOTO_PICKER_JS, height=0)  # 앨범(사진 선택 화면)에서 여러 장 고르기
+            components.html(PHOTO_PICKER_JS, height=110)  # 앨범(사진 선택 화면)에서 여러 장 고르기
             st.caption("한 번에 최대 3장까지 올릴 수 있어요. 고르면 바로 저장돼요. 여러 장은 파일 선택 창에서 첫 사진을 **길게 눌러** 선택 모드로 만든 뒤 나머지를 고르고 **완료**를 누르세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
