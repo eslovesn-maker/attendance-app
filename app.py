@@ -1327,6 +1327,8 @@ MP_CSS = """
 .mp-badge { position:absolute; right:6px; top:6px; background:rgba(60,40,25,.78); color:#fff; font-size:.72rem; font-weight:700;
   padding:2px 8px; border-radius:999px; pointer-events:none; }
 .mp-item figcaption { margin-top:5px; font-weight:700; font-size:.9rem; color:#5C4A3A; }
+.mp-item[data-slot], .mp-item[data-slot] * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-user-drag:none; }
+.mp-item.lp-press img.mp-thumb, .mp-item.lp-press .mp-empty { transform:scale(.95); transition:transform .15s; filter:brightness(.92); }
 </style>
 """
 
@@ -1335,7 +1337,7 @@ def _mp_img(url: str, label: str, hidden: bool = False) -> str:
     u = html.escape(url, quote=True)
     style = " style='display:none'" if hidden else ""
     lazy = "" if hidden else " loading='lazy'"
-    return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}'{lazy}{style}>"
+    return f"<img class='mp-thumb' src='{u}' data-full='{u}' data-label='{label}' alt='{label}' draggable='false'{lazy}{style}>"
 
 
 PHOTO_CSS = """
@@ -1363,7 +1365,7 @@ def annual_card_html(photos: dict) -> str:
             body = f"<div style='position:relative'>{body}<span class='mp-badge'>{len(urls)}장</span></div>"
     else:
         body = "<div class='mp-empty'>사진 없음</div>"
-    return f"<figure class='mp-item mp-annual'>{body}<figcaption>연간일정</figcaption></figure>"
+    return f"<figure class='mp-item mp-annual' data-slot='{ANNUAL_SLOT}'>{body}<figcaption>연간일정</figcaption></figure>"
 
 
 def single_card_html(photos: dict, slot: int) -> str:
@@ -1371,7 +1373,7 @@ def single_card_html(photos: dict, slot: int) -> str:
     name = SINGLE_SLOT_NAMES[slot]
     url = photos.get(slot)
     body = _mp_img(url, name) if url else "<div class='mp-empty'>사진 없음</div>"
-    return f"<figure class='mp-item mp-annual'>{body}<figcaption>{name}</figcaption></figure>"
+    return f"<figure class='mp-item mp-annual' data-slot='{slot}'>{body}<figcaption>{name}</figcaption></figure>"
 
 
 def render_top_cards(photos: dict) -> None:
@@ -1399,7 +1401,7 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
         label = f"{month_year(fy, month)}.{month:02d}"
         url = photos.get(month)
         body = _mp_img(url, label) if url else "<div class='mp-empty'>사진 없음</div>"
-        cards.append(f"<figure class='mp-item'>{body}<figcaption>{month}월</figcaption></figure>")
+        cards.append(f"<figure class='mp-item' data-slot='{month}'>{body}<figcaption>{month}월</figcaption></figure>")
     st.markdown(MP_CSS + '<div class="mp-grid">' + "".join(cards) + "</div>", unsafe_allow_html=True)
 
 
@@ -1412,6 +1414,151 @@ def render_monthly_grid(photos: dict, fy: int) -> None:
 FISCAL_START_MONTH = 12
 FISCAL_MONTH_ORDER = [(FISCAL_START_MONTH - 1 + i) % 12 + 1 for i in range(12)]
 SCHEDULE_SLOTS = [ANNUAL_SLOT, CHURCH_SLOT, OPS_LEADER_SLOT, OPS_MEMBER_SLOT, MEETING_SLOT] + FISCAL_MONTH_ORDER  # 연간일정(2장), 교회전체행사(1장), 연간모임일정(1장), 이어서 회계연도 순서의 12개 달
+
+
+# --- 일정 사진: 카드를 길게 누르면 올리기 · 바꾸기 · 삭제 창이 열립니다 ---------------------------
+SCHED_LP_LABEL = "일정사진 길게누름"
+SCHED_LP_JS = """
+<script>
+(function () {
+  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  if (P.__schedLpStop) { try { P.__schedLpStop(); } catch (e) {} }
+  var doc = P.document, LABEL = '__LABEL__', HOLD = 600;
+  var timer = null, cur = null, sx = 0, sy = 0, swallow = false;
+  function send(slot) {
+    var inp = doc.querySelector('input[aria-label="' + LABEL + '"]');
+    if (!inp) return;
+    inp.focus();
+    var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+    setter.call(inp, slot + '|' + Date.now());
+    inp.dispatchEvent(new P.Event('input', { bubbles: true }));
+    ['keydown', 'keypress', 'keyup'].forEach(function (t) {
+      inp.dispatchEvent(new P.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, charCode: 13, which: 13, bubbles: true, cancelable: true }));
+    });
+    inp.blur();
+  }
+  function cancel() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (cur) { cur.classList.remove('lp-press'); cur = null; }
+  }
+  function down(e) {
+    swallow = false;
+    var it = e.target && e.target.closest ? e.target.closest('.mp-item[data-slot]') : null;
+    if (!it) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancel();
+    cur = it; sx = e.clientX; sy = e.clientY;
+    it.classList.add('lp-press');
+    timer = setTimeout(function () {
+      var target = cur; timer = null;
+      if (!target) return;
+      var slot = target.getAttribute('data-slot');
+      target.classList.remove('lp-press'); cur = null;
+      swallow = true;
+      try { if (P.navigator.vibrate) P.navigator.vibrate(30); } catch (x) {}
+      send(slot);
+    }, HOLD);
+  }
+  function move(e) {
+    if (!cur) return;
+    if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) cancel();
+  }
+  function click(e) {  // 길게 누른 뒤 손을 뗄 때 생기는 클릭은 '크게 보기'로 넘기지 않음
+    if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); }
+  }
+  function ctx(e) {
+    if (e.target && e.target.closest && e.target.closest('.mp-item[data-slot]')) e.preventDefault();
+  }
+  doc.addEventListener('pointerdown', down, true);
+  doc.addEventListener('pointermove', move, true);
+  doc.addEventListener('pointerup', cancel, true);
+  doc.addEventListener('pointercancel', cancel, true);
+  doc.addEventListener('contextmenu', ctx, true);
+  P.addEventListener('click', click, true);
+  P.__schedLpStop = function () {
+    cancel();
+    doc.removeEventListener('pointerdown', down, true);
+    doc.removeEventListener('pointermove', move, true);
+    doc.removeEventListener('pointerup', cancel, true);
+    doc.removeEventListener('pointercancel', cancel, true);
+    doc.removeEventListener('contextmenu', ctx, true);
+    P.removeEventListener('click', click, true);
+  };
+})();
+</script>
+""".replace("__LABEL__", SCHED_LP_LABEL)
+
+
+def _on_sched_lp() -> None:
+    """카드를 길게 누르면 숨은 입력칸으로 '칸번호|시각'이 들어옵니다. 어느 칸인지 기억해 두었다가 편집 창을 엽니다."""
+    raw = str(st.session_state.get("sched_lp", "") or "")
+    try:
+        slot = int(raw.split("|")[0])
+    except Exception:
+        return
+    if slot in SCHEDULE_SLOTS:
+        st.session_state["sched_slot"] = slot
+        st.session_state["sched_gen"] = st.session_state.get("sched_gen", 0) + 1  # 올리기 칸을 새로 비움
+
+
+def _slot_label(fy: int, slot: int) -> str:
+    if slot == ANNUAL_SLOT:
+        return "연간일정"
+    if slot in SINGLE_SLOT_NAMES:
+        return SINGLE_SLOT_NAMES[slot]
+    return f"{month_year(fy, slot)}년 {slot}월"
+
+
+def _slot_editor(fy: int, slot: int) -> None:
+    """편집 창 안쪽: 지금 사진 보기 · 사진 고르면 바로 저장(바꾸기) · 삭제. 연간일정은 사진 두 장을 따로 관리합니다."""
+    photos = load_monthly_photos(fy)
+    subs = [ANNUAL_SLOT, ANNUAL_SLOT_2] if slot == ANNUAL_SLOT else [slot]
+    gen = st.session_state.get("sched_gen", 0)
+    for i, sub in enumerate(subs):
+        if len(subs) > 1:
+            st.markdown(f"**{i + 1}번째 사진**")
+        url = photos.get(sub)
+        if url:
+            u = html.escape(url, quote=True)
+            st.markdown(
+                f"<img src='{u}' style='width:100%;max-height:300px;object-fit:contain;border-radius:12px;border:1px solid #EADFD0'>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.caption("아직 등록된 사진이 없습니다.")
+        up = st.file_uploader(
+            "🔄 사진 바꾸기 (고르면 바로 저장)" if url else "📷 사진 올리기 (고르면 바로 저장)",
+            key=f"sched_up_{fy}_{sub}_{gen}",
+        )
+        if up is not None:
+            try:
+                with st.spinner("사진 저장 중…"):
+                    save_monthly_photo(fy, sub, up)
+                st.session_state["_sched_msg"] = f"📷 {_slot_label(fy, slot)} 사진을 저장했습니다."
+                st.rerun()
+            except Exception as e:
+                if "RerunException" in type(e).__name__ or "StopException" in type(e).__name__:
+                    raise
+                st.error(f"사진을 저장하지 못했습니다: {e}")
+        if url and st.button("🗑️ 사진 삭제", key=f"sched_del_{fy}_{sub}_{gen}"):
+            try:
+                delete_monthly_photo(fy, sub)
+                st.session_state["_sched_msg"] = f"🗑️ {_slot_label(fy, slot)} 사진을 삭제했습니다."
+                st.rerun()
+            except Exception as e:
+                if "RerunException" in type(e).__name__ or "StopException" in type(e).__name__:
+                    raise
+                st.error(f"사진을 삭제하지 못했습니다: {e}")
+        if i < len(subs) - 1:
+            st.divider()
+
+
+def open_slot_dialog(fy: int, slot: int) -> None:
+    dialog = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
+    if dialog is None:
+        st.warning("이 기능은 Streamlit 버전을 올려야 사용할 수 있습니다.")
+        return
+    dialog(f"📷 {_slot_label(fy, slot)}")(_slot_editor)(fy, slot)
 
 
 def fiscal_year_series(dates) -> pd.Series:
@@ -3666,73 +3813,27 @@ if meeting_names:
                     format_func=lambda y: fiscal_year_label(y, with_range=True),
                     key="monthly_fy",
                 )
-            st.caption("사진을 누르면 전체 화면으로 볼 수 있고, 좌우로 밀면 이전·다음으로 넘어갑니다. 두 번 누르거나 두 손가락으로 벌리면 확대됩니다.")
+            st.caption("사진을 누르면 크게 보이고, **길게 누르면 올리기 · 바꾸기 · 삭제**를 할 수 있어요. (사진이 없는 칸도 길게 누르면 올릴 수 있어요)")
 
         month_photos = load_monthly_photos(fy_pick)
         with top_right:
             render_top_cards(month_photos)
         render_monthly_grid(month_photos, fy_pick)
 
-        with st.expander("📤 사진 올리기 · 바꾸기 · 삭제"):
-            pick_month = st.selectbox(
-                "달 선택",
-                SCHEDULE_SLOTS,
-                format_func=lambda m: (
-                    (f"연간일정 (사진 2장){'  ✅ ' + str(sum(k in month_photos for k in (ANNUAL_SLOT, ANNUAL_SLOT_2))) + '장 등록됨' if ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos else ''}")
-                    if m == ANNUAL_SLOT
-                    else (f"{SINGLE_SLOT_NAMES[m]} (사진 1장)" + ("  ✅ 등록됨" if m in month_photos else ""))
-                    if m in SINGLE_SLOT_NAMES
-                    else f"{month_year(fy_pick, m)}년 {m}월" + ("  ✅ 등록됨" if m in month_photos else "")
-                ),
-                key=f"monthly_month_{fy_pick}",
-            )
-            is_annual = pick_month == ANNUAL_SLOT
-            up_raw = st.file_uploader(
-                "연간일정 사진 선택 (최대 2장, 한꺼번에 선택)" if is_annual else f"{SINGLE_SLOT_NAMES[pick_month]} 사진 선택 (한 장)" if pick_month in SINGLE_SLOT_NAMES else "월간일정 사진 선택 (한 장)",
-                type=["png", "jpg", "jpeg", "webp"],
-                accept_multiple_files=is_annual,
-                key=f"monthly_up_{fy_pick}_{pick_month}",
-            )
-            up_files = list(up_raw) if is_annual and up_raw else ([up_raw] if up_raw and not is_annual else [])
-            btn_save_col, btn_del_col = st.columns(2)
-            with btn_save_col:
-                if st.button("💾 사진 저장", key=f"monthly_save_{fy_pick}_{pick_month}"):
-                    if not up_files:
-                        st.warning("먼저 사진을 선택해 주세요.")
-                    elif is_annual and len(up_files) > 2:
-                        st.warning("연간일정 사진은 최대 2장까지 올릴 수 있습니다.")
-                    else:
-                        monthly_saved = False
-                        try:
-                            if is_annual:
-                                # 올린 장수만큼 첫째·둘째 장을 교체 (한 장만 올리면 둘째 장은 비움)
-                                save_monthly_photo(fy_pick, ANNUAL_SLOT, up_files[0])
-                                if len(up_files) > 1:
-                                    save_monthly_photo(fy_pick, ANNUAL_SLOT_2, up_files[1])
-                                else:
-                                    delete_monthly_photo(fy_pick, ANNUAL_SLOT_2)
-                            else:
-                                save_monthly_photo(fy_pick, pick_month, up_files[0])
-                            monthly_saved = True
-                        except Exception as e:
-                            st.error(f"사진을 저장하지 못했습니다: {e}")
-                        if monthly_saved:
-                            st.success("연간일정 사진을 저장했습니다." if is_annual else (f"{SINGLE_SLOT_NAMES[pick_month]} 사진을 저장했습니다." if pick_month in SINGLE_SLOT_NAMES else f"{pick_month}월 일정 사진을 저장했습니다."))
-                            st.rerun()
-            with btn_del_col:
-                has_photo = (ANNUAL_SLOT in month_photos or ANNUAL_SLOT_2 in month_photos) if is_annual else pick_month in month_photos
-                if has_photo and st.button("🗑️ 사진 삭제", key=f"monthly_del_{fy_pick}_{pick_month}"):
-                    monthly_deleted = False
-                    try:
-                        delete_monthly_photo(fy_pick, pick_month)
-                        if is_annual:
-                            delete_monthly_photo(fy_pick, ANNUAL_SLOT_2)
-                        monthly_deleted = True
-                    except Exception as e:
-                        st.error(f"사진을 삭제하지 못했습니다: {e}")
-                    if monthly_deleted:
-                        st.success("연간일정 사진을 삭제했습니다." if is_annual else (f"{SINGLE_SLOT_NAMES[pick_month]} 사진을 삭제했습니다." if pick_month in SINGLE_SLOT_NAMES else f"{pick_month}월 일정 사진을 삭제했습니다."))
-                        st.rerun()
+        # 카드를 길게 누르면 어느 칸인지 숨은 입력칸으로 전달됩니다 (JS) → 편집 창을 엽니다.
+        st.markdown(
+            f'<style>div[data-testid="stTextInput"]:has(input[aria-label="{SCHED_LP_LABEL}"])'
+            "{position:absolute;opacity:0;height:0;overflow:hidden;pointer-events:none;}</style>",
+            unsafe_allow_html=True,
+        )
+        st.text_input(SCHED_LP_LABEL, key="sched_lp", label_visibility="collapsed", on_change=_on_sched_lp)
+        components.html(SCHED_LP_JS, height=0)
+        _sched_msg = st.session_state.pop("_sched_msg", None)
+        if _sched_msg:
+            st.toast(_sched_msg)
+        _open_slot = st.session_state.pop("sched_slot", None)
+        if _open_slot is not None and _open_slot in SCHEDULE_SLOTS:
+            open_slot_dialog(fy_pick, _open_slot)
 else:
     st.title("🌻 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
