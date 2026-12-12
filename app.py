@@ -2862,8 +2862,7 @@ if meeting_names:
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
-            components.html(PHOTO_PICKER_JS, height=110)  # 앨범(사진 선택 화면)에서 여러 장 고르기
-            st.caption("한 번에 최대 3장까지 올릴 수 있어요. 고르면 바로 저장돼요. 여러 장은 파일 선택 창에서 첫 사진을 **길게 눌러** 선택 모드로 만든 뒤 나머지를 고르고 **완료**를 누르세요.")
+            st.caption("사진 업로드를 누르고 사진을 고르면 바로 저장돼요. 여러 장은 같은 방법으로 한 장씩 이어서 올려 주세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
                 accept_multiple_files=True,
@@ -2879,6 +2878,7 @@ if meeting_names:
                 if len(group_photos) > 3:
                     st.caption("최대 3장까지만 저장됩니다. 앞의 3장이 저장 대상입니다.")
                 new_saved = 0
+                errs = []
                 for photo in selected_files:
                     fid = f"{getattr(photo, 'file_id', '')}|{photo.name}|{photo.size}"
                     if fid in done_ids:
@@ -2889,14 +2889,15 @@ if meeting_names:
                         done_ids.append(fid)
                         new_saved += 1
                     except Exception as e:
-                        st.error(f"사진을 저장하지 못했습니다 ({photo.name}): {e}")
+                        errs.append(f"사진을 저장하지 못했습니다 ({photo.name}): {e}")
+                if errs:
+                    for m_ in errs:
+                        st.error(m_)
                 if new_saved:
+                    # 저장이 끝나면 업로드 칸을 바로 비워서, 다음 사진을 이어서 올릴 수 있게 합니다.
+                    st.session_state["photo_gen"] = photo_gen + 1
                     st.toast(f"📷 사진 {new_saved}장이 저장되었습니다!", icon="✅")
-                    st.rerun()
-                if done_ids:
-                    st.success(f"✅ {len(done_ids)}장 저장되었습니다.")
-                    if st.button("➕ 다른 사진 더 올리기", key=f"more_photo_{selected_meeting}_{date_str}"):
-                        st.session_state["photo_gen"] = photo_gen + 1
+                    if not errs:
                         st.rerun()
 
             st.write(f"🖼️ **저장된 모임 사진 ({date_with_day})**")
