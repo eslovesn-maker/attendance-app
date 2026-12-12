@@ -407,23 +407,32 @@ def _inject_cookie_script(value: str, max_age: int) -> None:
     )
 
 
+AUTO_TOKEN_LABEL = "자동로그인 증표"
+
+
 def _restore_cookie_from_storage() -> None:
-    """쿠키는 없는데 예비 저장소에 로그인 정보가 있으면 쿠키로 되살리고 한 번만 새로고침합니다."""
+    """브라우저 예비 저장소에 로그인 증표가 있으면, 숨겨 둔 입력칸에 채워 넣어 서버에 전달합니다.
+    (쿠키가 서버에 전달되지 않는 환경에서도 로그인이 유지되도록. 화면 이동 없이 입력칸 값만 바꿉니다.)"""
     components.html(
         f"""
         <script>
         try {{
             var P = window.parent;
             var tok = P.localStorage.getItem("{AUTH_COOKIE}") || "";
-            // 쿠키가 서버에 전달되지 않는 환경(내장 브라우저·앱 등)에서도 로그인이 유지되도록,
-            // 예비 저장소의 로그인 증표를 주소(t=)로 한 번 전달합니다. 서버가 확인한 뒤 주소에서 바로 지웁니다.
-            if (tok && !P.sessionStorage.getItem("att_reload")) {{
-                P.sessionStorage.setItem("att_reload", "1");
-                var secure = P.location.protocol === 'https:' ? '; Secure' : '';
-                P.document.cookie = "{AUTH_COOKIE}=" + tok + "; path=/; max-age={AUTH_DAYS * 86400}; SameSite=Lax" + secure;
-                var u = new P.URL(P.location.href);
-                u.searchParams.set("t", tok);
-                P.location.replace(u.toString());
+            if (tok && !P.__autoTokTried) {{
+                var tries = 0;
+                var iv = setInterval(function () {{
+                    var inp = P.document.querySelector('input[aria-label="{AUTO_TOKEN_LABEL}"]');
+                    if (inp) {{
+                        clearInterval(iv);
+                        P.__autoTokTried = true;
+                        inp.focus();
+                        var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, "value").set;
+                        setter.call(inp, tok);
+                        inp.dispatchEvent(new P.Event("input", {{ bubbles: true }}));
+                        inp.blur();
+                    }} else if (++tries > 30) {{ clearInterval(iv); }}
+                }}, 200);
             }}
         }} catch (e) {{}}
         </script>
@@ -462,18 +471,17 @@ def render_login_screen() -> None:
         if _verify_auth_token(_read_auth_cookie(), str(expected_user), str(expected_pass)):
             st.session_state["logged_in"] = True
             st.rerun()
-        url_token = str(st.query_params.get("t", "") or "")
-        if url_token:
-            try:
-                del st.query_params["t"]  # 증표가 주소에 남지 않도록 바로 지움
-            except Exception:
-                pass
-            if _verify_auth_token(url_token, str(expected_user), str(expected_pass)):
-                st.session_state["logged_in"] = True
-                st.session_state["_cookie_set"] = url_token  # 쿠키·예비 저장소를 새로 갱신
-                st.rerun()
-        if not _read_auth_cookie():
-            _restore_cookie_from_storage()
+        st.markdown(
+            f'<style>div[data-testid="stTextInput"]:has(input[aria-label="{AUTO_TOKEN_LABEL}"])'
+            "{position:absolute;opacity:0;height:0;overflow:hidden;pointer-events:none;}</style>",
+            unsafe_allow_html=True,
+        )
+        auto_tok = st.text_input(AUTO_TOKEN_LABEL, key="auto_tok", label_visibility="collapsed")
+        if auto_tok and _verify_auth_token(auto_tok, str(expected_user), str(expected_pass)):
+            st.session_state["logged_in"] = True
+            st.session_state["_cookie_set"] = auto_tok  # 쿠키·예비 저장소를 새로 갱신
+            st.rerun()
+        _restore_cookie_from_storage()
 
     _, center_col, _ = st.columns([1, 2, 1])
     with center_col:
