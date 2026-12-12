@@ -1944,25 +1944,37 @@ TAB_MEMORY_JS = """
 </script>
 """
 
+BOOT_VIEW_LABEL = "시작화면 정보"
 VIEW_BOOT_JS = """
 <script>
 (function () {
   var P; try { P = window.parent; P.document; } catch (e) { return; }
-  // 앱을 새로 열었을 때 한 번만: 주소에 모임 정보가 없으면 마지막으로 저장한 화면으로 이동
+  // 앱을 새로 열었을 때 한 번만: 마지막으로 저장한 화면(모임·날짜)을 숨은 입력칸으로 서버에 전달 (화면 이동 없음)
   try {
     if (P.sessionStorage.getItem('att_boot')) return;
-    P.sessionStorage.setItem('att_boot', '1');
-    var u = new P.URL(P.location.href);
-    if (u.searchParams.get('m')) return;
-    var v = JSON.parse(P.localStorage.getItem('att_last_view') || 'null');
-    if (!v || !v.m) return;
-    u.searchParams.set('m', v.m);
-    if (v.d) u.searchParams.set('d', v.d);
-    P.location.replace(u.toString());
+    if (/[?&]m=/.test(P.location.search)) { P.sessionStorage.setItem('att_boot', '1'); return; }
+    var raw = P.localStorage.getItem('att_last_view') || '';
+    if (!raw) { P.sessionStorage.setItem('att_boot', '1'); return; }
+    var tries = 0;
+    var iv = setInterval(function () {
+      var inp = P.document.querySelector('input[aria-label="__LABEL__"]');
+      if (inp) {
+        clearInterval(iv);
+        P.sessionStorage.setItem('att_boot', '1');
+        inp.focus();
+        var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+        setter.call(inp, raw);
+        inp.dispatchEvent(new P.Event('input', { bubbles: true }));
+        ['keydown', 'keypress', 'keyup'].forEach(function (t) {
+          inp.dispatchEvent(new P.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, charCode: 13, which: 13, bubbles: true, cancelable: true }));
+        });
+        inp.blur();
+      } else if (++tries > 30) { clearInterval(iv); }
+    }, 200);
   } catch (e) {}
 })();
 </script>
-"""
+""".replace("__LABEL__", BOOT_VIEW_LABEL)
 
 VIEW_SAVE_JS = """
 <script>
@@ -2453,6 +2465,28 @@ with st.sidebar.expander("🔔 알림 설정"):
 st.sidebar.markdown("---")
 
 if meeting_names:
+    # 앱을 새로 열면 마지막으로 저장한 모임·날짜로 시작 (브라우저에 저장된 값을 숨은 입력칸으로 받음)
+    st.markdown(
+        f'<style>div[data-testid="stTextInput"]:has(input[aria-label="{BOOT_VIEW_LABEL}"])'
+        "{position:absolute;opacity:0;height:0;overflow:hidden;pointer-events:none;}</style>",
+        unsafe_allow_html=True,
+    )
+    _boot_raw = st.text_input(BOOT_VIEW_LABEL, key="boot_view", label_visibility="collapsed")
+    if _boot_raw and not st.session_state.get("_boot_applied"):
+        st.session_state["_boot_applied"] = True
+        try:
+            _bv = json.loads(_boot_raw)
+            _bm = _bv.get("m")
+            if _bm in meeting_names:
+                st.session_state["sel_meeting"] = _bm
+                try:
+                    st.session_state[f"date_{_bm}"] = datetime.date.fromisoformat(_bv.get("d", ""))
+                except Exception:
+                    pass
+                st.rerun()
+        except Exception:
+            pass
+
     # 선택한 모임을 기억합니다. (저장 후 다시 그려져도, 앱을 다시 열어도 같은 모임이 열리도록 주소에도 남김)
     if st.session_state.get("sel_meeting") not in meeting_names:
         st.session_state.pop("sel_meeting", None)
