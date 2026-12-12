@@ -415,11 +415,15 @@ def _restore_cookie_from_storage() -> None:
         try {{
             var P = window.parent;
             var tok = P.localStorage.getItem("{AUTH_COOKIE}") || "";
-            if (tok && P.document.cookie.indexOf("{AUTH_COOKIE}=") < 0 && !P.sessionStorage.getItem("att_reload")) {{
+            // 쿠키가 서버에 전달되지 않는 환경(내장 브라우저·앱 등)에서도 로그인이 유지되도록,
+            // 예비 저장소의 로그인 증표를 주소(t=)로 한 번 전달합니다. 서버가 확인한 뒤 주소에서 바로 지웁니다.
+            if (tok && !P.sessionStorage.getItem("att_reload")) {{
                 P.sessionStorage.setItem("att_reload", "1");
                 var secure = P.location.protocol === 'https:' ? '; Secure' : '';
                 P.document.cookie = "{AUTH_COOKIE}=" + tok + "; path=/; max-age={AUTH_DAYS * 86400}; SameSite=Lax" + secure;
-                P.location.reload();
+                var u = new P.URL(P.location.href);
+                u.searchParams.set("t", tok);
+                P.location.replace(u.toString());
             }}
         }} catch (e) {{}}
         </script>
@@ -458,6 +462,16 @@ def render_login_screen() -> None:
         if _verify_auth_token(_read_auth_cookie(), str(expected_user), str(expected_pass)):
             st.session_state["logged_in"] = True
             st.rerun()
+        url_token = str(st.query_params.get("t", "") or "")
+        if url_token:
+            try:
+                del st.query_params["t"]  # 증표가 주소에 남지 않도록 바로 지움
+            except Exception:
+                pass
+            if _verify_auth_token(url_token, str(expected_user), str(expected_pass)):
+                st.session_state["logged_in"] = True
+                st.session_state["_cookie_set"] = url_token  # 쿠키·예비 저장소를 새로 갱신
+                st.rerun()
         if not _read_auth_cookie():
             _restore_cookie_from_storage()
 
