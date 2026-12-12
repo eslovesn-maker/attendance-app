@@ -2800,6 +2800,7 @@ if meeting_names:
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
+            components.html(PHOTO_PICKER_JS, height=0)  # 앨범(사진 선택 화면)에서 여러 장 고르기
             st.caption("한 번에 최대 3장까지 올릴 수 있어요. 고르면 바로 저장돼요. 여러 장은 파일 선택 창에서 첫 사진을 **길게 눌러** 선택 모드로 만든 뒤 나머지를 고르고 **완료**를 누르세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
