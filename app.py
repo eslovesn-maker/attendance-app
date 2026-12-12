@@ -3527,7 +3527,7 @@ if meeting_names:
             ".bd-head small { font-size:.8rem; font-weight:600; color:#B0643F; }"
             ".bd-row { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; font-size:clamp(0.66rem, 1.9vw, 0.8rem); line-height:1.5; margin-bottom:4px; white-space:nowrap; }"
             ".bd-row b { flex:0 1 auto; min-width:5.6em; max-width:100%; overflow:hidden; text-overflow:ellipsis; }"
-            ".bd-row span { flex:0 0 auto; margin-left:5px; margin-right:auto; color:#8A7A6C; }"
+            ".bd-row span { flex:0 0 auto; margin-left:20px; margin-right:auto; color:#8A7A6C; }"
             ".bd-none { font-size:.78rem; color:#9A8C7E; }"
             "@media (orientation: landscape) and (min-width: 700px) {"
             " .bd-grid { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; }"
