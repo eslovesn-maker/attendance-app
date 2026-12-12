@@ -1924,10 +1924,37 @@ PHOTO_PICKER_JS = """
     var n = el.files ? el.files.length : 0, sz = [];
     for (var i = 0; i < n; i++) sz.push(Math.round(el.files[i].size / 1024) + 'KB');
     log('파일 선택 감지: ' + n + '장 (' + sz.join(', ') + ')');
+    setTimeout(function () {
+      var u = null;
+      doc.querySelectorAll('[data-testid="stFileUploader"]').forEach(function (x) { if ((x.textContent || '').indexOf('모임 단체 사진') >= 0) u = x; });
+      log('4초 뒤 업로드칸: ' + (u ? (u.textContent || '').replace(/\\s+/g, ' ').slice(0, 80) : '없음'));
+    }, 4000);
   }
   doc.addEventListener('change', onChange, true);
   function onHide() { log('페이지 이탈/숨김'); }
   P.addEventListener('pagehide', onHide);
+  P.__ppLog = log;
+  if (!P.__xhrHooked) {
+    P.__xhrHooked = true;
+    try {
+      var XO = P.XMLHttpRequest.prototype.open, XS = P.XMLHttpRequest.prototype.send;
+      P.XMLHttpRequest.prototype.open = function (m, u) { this.__u = String(u || ''); return XO.apply(this, arguments); };
+      P.XMLHttpRequest.prototype.send = function () {
+        var x = this, u = x.__u || '';
+        if (u.indexOf('upload_file') >= 0) {
+          var L = function (m) { try { P.__ppLog(m); } catch (e) {} };
+          L('전송 시작');
+          x.addEventListener('loadend', function () { L('전송 끝 상태=' + x.status + ' ' + String(x.responseText || '').slice(0, 60)); });
+          x.addEventListener('error', function () { L('전송 오류(네트워크)'); });
+          x.addEventListener('timeout', function () { L('전송 시간초과'); });
+          x.addEventListener('abort', function () { L('전송 취소됨'); });
+        }
+        return XS.apply(this, arguments);
+      };
+    } catch (e) { log('전송 감시 설정 실패: ' + e); }
+  }
+  P.addEventListener('error', function (e) { try { P.__ppLog('화면 오류: ' + (e.message || '')); } catch (x) {} });
+  P.addEventListener('unhandledrejection', function (e) { try { P.__ppLog('처리 안 된 오류: ' + (e.reason && e.reason.message || e.reason)); } catch (x) {} });
   var po = null;
   try {
     po = new P.PerformanceObserver(function (list) {
