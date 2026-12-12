@@ -1892,7 +1892,9 @@ PHOTO_PICKER_JS = """
 <div id="pplog" style="font:12px/1.5 sans-serif;color:#555;background:#fff8e1;border-radius:8px;padding:6px 10px;white-space:pre-wrap;word-break:break-all">진단: 대기 중</div>
 <script>
 (function () {
-  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  var box0 = document.getElementById('pplog');
+  if (box0) box0.textContent = '진단: 스크립트 실행됨 · 브라우저 ' + (navigator.userAgent || '').slice(0, 90);
+  var P; try { P = window.parent; P.document; } catch (e) { if (box0) box0.textContent += '\\n상위 화면 접근 실패: ' + e; return; }
   if (P.__photoPickStop) { try { P.__photoPickStop(); } catch (e) {} }
   var doc = P.document, box = document.getElementById('pplog'), KEY = 'pp_log';
   function t() { var d = new Date(); return ('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2); }
