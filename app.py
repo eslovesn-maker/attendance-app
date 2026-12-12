@@ -2751,10 +2751,9 @@ if meeting_names:
 
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
-            components.html(PHOTO_PICKER_JS, height=0)
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
-            st.caption("한 번에 최대 3장까지 선택할 수 있어요. 고르면 바로 저장돼요.")
+            st.caption("한 번에 최대 3장까지 올릴 수 있어요. 고르면 바로 저장돼요. 여러 장은 파일 선택 창에서 첫 사진을 **길게 눌러** 선택 모드로 만든 뒤 나머지를 고르고 **완료**를 누르세요.")
             group_photos = st.file_uploader(
                 "📸 모임 단체 사진 업로드 (최대 3장)",
                 accept_multiple_files=True,
@@ -2763,6 +2762,7 @@ if meeting_names:
             if group_photos:
                 # 사진을 고르면 바로 저장합니다. (저장 버튼 없음) 같은 사진이 두 번 저장되지 않도록 저장한 파일을 기억해 둡니다.
                 st.session_state["photo_open"] = True
+                st.caption(f"📎 선택된 사진 {len(group_photos)}장")
                 done_key = f"photo_done_{selected_meeting}_{date_str}_{photo_gen}"
                 done_ids = st.session_state.setdefault(done_key, [])
                 selected_files = group_photos[:3]
