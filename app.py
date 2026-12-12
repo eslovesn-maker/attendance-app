@@ -1917,6 +1917,38 @@ TAB_MEMORY_JS = """
 </script>
 """
 
+VIEW_BOOT_JS = """
+<script>
+(function () {
+  var P; try { P = window.parent; P.document; } catch (e) { return; }
+  // 앱을 새로 열었을 때 한 번만: 주소에 모임 정보가 없으면 마지막으로 저장한 화면으로 이동
+  try {
+    if (P.sessionStorage.getItem('att_boot')) return;
+    P.sessionStorage.setItem('att_boot', '1');
+    var u = new P.URL(P.location.href);
+    if (u.searchParams.get('m')) return;
+    var v = JSON.parse(P.localStorage.getItem('att_last_view') || 'null');
+    if (!v || !v.m) return;
+    u.searchParams.set('m', v.m);
+    if (v.d) u.searchParams.set('d', v.d);
+    P.location.replace(u.toString());
+  } catch (e) {}
+})();
+</script>
+"""
+
+VIEW_SAVE_JS = """
+<script>
+(function () {
+  try {
+    var P = window.parent;
+    P.localStorage.setItem('att_last_view', JSON.stringify(__VIEW__));
+    P.localStorage.setItem('att_last_tab', '0');  // 저장한 화면은 출석 탭
+  } catch (e) {}
+})();
+</script>
+"""
+
 ABSENT_ALERT_STREAK = 2  # 최근 모임부터 이 횟수 이상 연속 불참하면 알림
 
 
@@ -2394,7 +2426,28 @@ with st.sidebar.expander("🔔 알림 설정"):
 st.sidebar.markdown("---")
 
 if meeting_names:
-    selected_meeting = st.sidebar.selectbox("🏡 관리할 모임 선택", meeting_names)
+    # 선택한 모임을 기억합니다. (저장 후 다시 그려져도, 앱을 다시 열어도 같은 모임이 열리도록 주소에도 남김)
+    if st.session_state.get("sel_meeting") not in meeting_names:
+        st.session_state.pop("sel_meeting", None)
+        _qm = st.query_params.get("m")
+        if _qm in meeting_names:
+            st.session_state["sel_meeting"] = _qm
+            try:
+                _qd = st.query_params.get("d")
+                if _qd:
+                    st.session_state[f"date_{_qm}"] = datetime.date.fromisoformat(_qd)
+            except Exception:
+                pass
+    selected_meeting = st.sidebar.selectbox("🏡 관리할 모임 선택", meeting_names, key="sel_meeting")
+    try:
+        # 처음 한 번은 주소를 건드리지 않습니다. (마지막 저장 화면으로 이동하는 스크립트가 주소를 확인해야 해서)
+        if st.session_state.get("_view_synced") and st.query_params.get("m") != selected_meeting:
+            st.query_params["m"] = selected_meeting
+            if "d" in st.query_params:
+                del st.query_params["d"]  # 다른 모임의 날짜가 남지 않도록
+    except Exception:
+        pass
+    st.session_state["_view_synced"] = True
 
     mg = st.sidebar.expander("⚙️ 모임 이름 변경 · 삭제", expanded=bool(st.session_state.get("confirm_delete")))
     new_name = mg.text_input("선택한 모임 새 이름 변경", value=selected_meeting).strip()
@@ -2466,6 +2519,7 @@ if meeting_names:
                 )
             clear_cache()
             if rename_ok:
+                st.session_state["sel_meeting"] = new_name  # 이름을 바꿔도 같은 모임이 계속 선택되도록
                 st.rerun()
 
     if not st.session_state.confirm_delete:
@@ -2587,6 +2641,10 @@ if meeting_names:
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         ["📝 출석", "📈 현황", "🎂 구원생일", "👥 인원", "📅 일정"]
     )
+    components.html(VIEW_BOOT_JS, height=0)  # 앱을 열면 마지막 저장 화면으로
+    _pv = st.session_state.pop("_persist_view", None)
+    if _pv:
+        components.html(VIEW_SAVE_JS.replace("__VIEW__", json.dumps(_pv, ensure_ascii=False)), height=0)
     components.html(TAB_MEMORY_JS, height=0)  # 마지막에 본 탭 기억
     components.html(SIDEBAR_AUTOHIDE_JS, height=0)  # 일정 시간 뒤 사이드바 자동 접힘
     components.html(SWIPE_TABS_JS, height=0)  # 좌우 스와이프로 탭 이동 (+ 전환 애니메이션)
@@ -3071,7 +3129,14 @@ if meeting_names:
                                 "`attendance_records` 테이블에 (meeting_name, record_date, member_name) 유니크 제약이 있는지 확인해 주세요."
                             )
                     if att_saved:
-                        st.success(f"'{selected_meeting}'의 {date_with_day} 출석 · 간증 · 기도부탁 기록이 저장되었습니다!")
+                        # 저장한 화면(모임 · 날짜 · 출석 탭)을 그대로 유지하고, 다음에 앱을 열 때도 이 화면으로 시작
+                        st.session_state["_persist_view"] = {"m": selected_meeting, "d": date_str}
+                        try:
+                            st.query_params["m"] = selected_meeting
+                            st.query_params["d"] = date_str
+                        except Exception:
+                            pass
+                        st.toast(f"'{selected_meeting}'의 {date_with_day} 출석 기록이 저장되었습니다!", icon="✅")
                         st.rerun()
 
             if has_existing:
