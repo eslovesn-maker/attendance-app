@@ -1899,7 +1899,7 @@ PHOTO_PICKER_JS = """
   var doc = P.document, box = document.getElementById('pplog'), KEY = 'pp_log';
   function t() { var d = new Date(); return ('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2); }
   function load() { try { return JSON.parse(P.sessionStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
-  function show() { var l = load().slice(-6); box.textContent = '진단(임시)\n' + (l.length ? l.join('\n') : '기록 없음'); }
+  function show() { var l = load().slice(-6); box.textContent = '진단(임시)\\n' + (l.length ? l.join('\\n') : '기록 없음'); }
   function log(m) {
     var l = load(); l.push(t() + ' ' + m); l = l.slice(-12);
     try { P.sessionStorage.setItem(KEY, JSON.stringify(l)); } catch (e) {}
