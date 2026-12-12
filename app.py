@@ -3496,35 +3496,48 @@ if meeting_names:
             m_num, d_num = map(int, row["birthday"].split("-"))
             monthly_groups[m_num].append((d_num, row["member_name"], row["memo"]))
 
-        # 4칸씩 한 줄(1~4월, 5~8월, 9~12월)로 배치해서 같은 줄의 카드 높이·위치가 맞도록 함
-        month_cols: list = []
+        # 12개 달 카드: 세로 모드는 4칸씩(1~4 / 5~8 / 9~12월), 가로 모드는 6칸씩 두 줄(1~6 / 7~12월)
+        # CSS 격자로 배치해서 화면 방향에 따라 줄 수가 바뀌고, 같은 줄의 카드 높이가 자동으로 맞습니다.
+        cards_html = []
         for m in range(1, 13):
-            if (m - 1) % 4 == 0:
-                month_cols = st.columns(4)
-            with month_cols[(m - 1) % 4]:
-                with st.container(border=True):
-                    entries = sorted(monthly_groups[m], key=lambda x: x[0])
-                    st.markdown(
-                        f"**🌸 {m}월** <span style='font-size:0.8rem; font-weight:600; color:#B0643F;'>({len(entries)}명)</span>",
-                        unsafe_allow_html=True,
-                    )
-                    if entries:
-                        for d_num, name, memo in entries:
-                            year_txt = split_memo(memo)[0]
-                            date_txt = f"{d_num}일" + (f"·{year_txt}" if year_txt else "")
-                            memo_mark = f" {GIFT_ICON}" if gift_given_this_year(memo) else ""
-                            tip = f"{this_year_label} 쿠폰 전달 완료" if memo_mark else ""
-                            # 이름과 날짜를 한 줄에: 이름이 길면 ... 으로 줄이고 날짜는 항상 보이게
-                            st.markdown(
-                                f"<div title='{tip}' style='display:flex; align-items:baseline; gap:4px; "
-                                "font-size:clamp(0.66rem, 1.9vw, 0.8rem); line-height:1.5; margin-bottom:4px; white-space:nowrap;'>"
-                                f"<b style='flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;'>"
-                                f"{html.escape(member_label(name))}</b>"
-                                f"<span style='flex:0 0 auto; color:#8A7A6C;'>{date_txt}{memo_mark}</span></div>",
-                                unsafe_allow_html=True,
-                            )
-                    else:
-                        st.caption("등록된 구원생일자 없음")
+            entries = sorted(monthly_groups[m], key=lambda x: x[0])
+            rows_html = []
+            for d_num, name, memo in entries:
+                year_txt = split_memo(memo)[0]
+                date_txt = f"{d_num}일" + (f"·{year_txt}" if year_txt else "")
+                memo_mark = f" {GIFT_ICON}" if gift_given_this_year(memo) else ""
+                tip = f"{this_year_label} 쿠폰 전달 완료" if memo_mark else ""
+                rows_html.append(
+                    f"<div class='bd-row' title='{html.escape(tip, quote=True)}'>"
+                    f"<b>{html.escape(member_label(name))}</b>"
+                    f"<span>{html.escape(date_txt)}{memo_mark}</span></div>"
+                )
+            body = "".join(rows_html) if rows_html else "<div class='bd-none'>등록된 구원생일자 없음</div>"
+            cards_html.append(
+                f"<div class='bd-card'><div class='bd-head'>🌸 {m}월 <small>({len(entries)}명)</small></div>{body}</div>"
+            )
+        st.markdown(
+            "<style>"
+            ".bd-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; align-items:stretch; margin:6px 0 10px; }"
+            ".bd-card { border:1px solid #EADFD0; border-radius:14px; background:rgba(255,253,249,.7); padding:10px 14px 8px; }"
+            ".bd-head { font-weight:700; font-size:1rem; margin-bottom:8px; color:#3B2F26; }"
+            ".bd-head small { font-size:.8rem; font-weight:600; color:#B0643F; }"
+            ".bd-row { display:flex; align-items:baseline; gap:4px; font-size:clamp(0.66rem, 1.9vw, 0.8rem); line-height:1.5; margin-bottom:4px; white-space:nowrap; }"
+            ".bd-row b { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }"
+            ".bd-row span { flex:0 0 auto; color:#8A7A6C; }"
+            ".bd-none { font-size:.78rem; color:#9A8C7E; }"
+            "@media (orientation: landscape) and (min-width: 700px) {"
+            " .bd-grid { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; }"
+            " .bd-card { padding:8px 9px 6px; border-radius:12px; }"
+            " .bd-head { font-size:.9rem; margin-bottom:6px; }"
+            " .bd-head small { font-size:.7rem; }"
+            " .bd-row { font-size:.7rem; gap:3px; margin-bottom:3px; letter-spacing:-0.2px; }"
+            " .bd-none { font-size:.68rem; }"
+            "}"
+            "</style>"
+            f"<div class='bd-grid'>{''.join(cards_html)}</div>",
+            unsafe_allow_html=True,
+        )
 
         if all_birthdays:
             st.markdown("---")
