@@ -1912,7 +1912,7 @@ PHOTO_PICKER_JS = """
     doc.querySelectorAll('[data-testid="stFileUploader"]').forEach(function (u) {
       if ((u.textContent || '').indexOf('모임 단체 사진') < 0) return;
       var inp = u.querySelector('input[type=file]');
-      if (inp) { inp.setAttribute('accept', 'image/*'); inp.multiple = true; }
+      if (inp && inp.getAttribute('accept') === 'image/*') { inp.removeAttribute('accept'); }  // 태블릿 호환: 이전 방식(파일 선택창)으로 복원
     });
   }
   fix();
