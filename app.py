@@ -2856,7 +2856,7 @@ if meeting_names:
                             if photo_deleted:
                                 st.rerun()
             else:
-                st.info(f"🌷 {date_with_day}에 저장된 사진이 아직 없습니다. 위에서 사진을 선택 후 '선택한 사진 저장하기'를 눌러주세요.")
+                st.info(f"🌷 {date_with_day}에 저장된 사진이 아직 없습니다. 위에서 사진을 고르면 바로 저장됩니다.")
 
             all_meeting_photos = load_photos(selected_meeting)
             if all_meeting_photos:
