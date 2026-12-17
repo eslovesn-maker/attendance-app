@@ -2241,6 +2241,8 @@ def build_kakao_summary(meeting: str, date_str: str, day_df: pd.DataFrame) -> st
             note = clean
     attend = len(names_by["O"]) + len(names_by["△"])
     lines = [f"[{meeting}] {format_date_with_weekday(date_str)}", f"출석 {attend}명 / 전체 {len(day_df)}명"]
+    if names_by["O"]:
+        lines.append("참석: " + ", ".join(names_by["O"]))
     if names_by["△"]:
         lines.append("지각: " + ", ".join(names_by["△"]))
     if names_by["X"]:
