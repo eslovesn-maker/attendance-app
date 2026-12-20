@@ -1293,7 +1293,8 @@ LIGHTBOX_JS = """
     var t = e.target && e.target.closest ? e.target.closest('img.mp-thumb') : null;
     if (!t) return;
     var inPh = !!t.closest('.ph-card');  // 모임 사진끼리 / 월간일정 사진끼리만 넘겨 보기
-    list = Array.prototype.slice.call(doc.querySelectorAll('img.mp-thumb')).filter(function (x) {
+    var scope = t.closest('[role="dialog"]') || doc;
+    list = Array.prototype.slice.call(scope.querySelectorAll('img.mp-thumb')).filter(function (x) {
       return !!x.closest('.ph-card') === inPh;
     });
     if (!list.length) return;
@@ -1353,6 +1354,87 @@ PHOTO_CSS = """
 def photo_card_html(url: str, caption: str) -> str:
     """가로 사진 비율(4:3)로 통일해 보여 줍니다. 세로 사진은 아래쪽이 잘려 보이고, 눌러서 크게 보면 전체가 나옵니다."""
     return f"<figure class='ph-card'>{_mp_img(url, html.escape(caption, quote=True))}<figcaption>{html.escape(caption)}</figcaption></figure>"
+
+
+# --- 전체 사진 보기: 모임 구분 없이 날짜순 ---------------------------------------------------
+@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+def _fetch_all_photos() -> list:
+    rows, start, page = [], 0, 1000
+    while True:
+        res = (
+            supabase.table("attendance_photos")
+            .select("id, photo_url, record_date, meeting_name")
+            .order("record_date", desc=True)
+            .order("id", desc=True)
+            .range(start, start + page - 1)
+            .execute()
+        )
+        data = res.data or []
+        rows.extend(data)
+        if len(data) < page:
+            break
+        start += page
+    return rows
+
+
+def load_all_photos() -> list:
+    return safe_call(_fetch_all_photos, [], "🖼️ 전체 사진을 불러오지 못했습니다")
+
+
+ALL_PHOTOS_PAGE = 30
+ALL_PHOTOS_CSS = """
+<style>
+.ap-date { font-weight:700; color:#5C4A3A; margin:16px 0 6px; font-size:1rem; }
+.ap-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+@media (max-width: 640px) { .ap-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+</style>
+"""
+
+
+def _all_photos_more() -> None:
+    st.session_state["allph_n"] = st.session_state.get("allph_n", ALL_PHOTOS_PAGE) + ALL_PHOTOS_PAGE
+
+
+def _all_photos_body() -> None:
+    st.markdown(MP_CSS + PHOTO_CSS + ALL_PHOTOS_CSS, unsafe_allow_html=True)
+    rows = load_all_photos()
+    if not rows:
+        st.info("🌷 아직 저장된 사진이 없습니다.")
+        return
+    order = st.radio("정렬", ["최신순", "오래된순"], horizontal=True, key="allph_order", label_visibility="collapsed")
+    rows = sorted(rows, key=lambda r: (str(r.get("record_date") or ""), r.get("id") or 0), reverse=(order == "최신순"))
+    limit = st.session_state.get("allph_n", ALL_PHOTOS_PAGE)
+    st.caption(f"모든 모임 · 총 {len(rows)}장 · 사진을 누르면 크게 보이고, 좌우로 밀면 넘어갑니다.")
+    groups: dict = {}
+    for r in rows[:limit]:
+        groups.setdefault(str(r.get("record_date") or ""), []).append(r)
+    parts = []
+    for d, items in groups.items():
+        day = format_date_with_weekday(d) if d else "날짜 없음"
+        cards = []
+        for it in items:
+            meeting = str(it.get("meeting_name") or "")
+            label = html.escape(f"{day} · {meeting}", quote=True)
+            cards.append(
+                f"<figure class='ph-card'>{_mp_img(it['photo_url'], label)}<figcaption>{html.escape(meeting)}</figcaption></figure>"
+            )
+        parts.append(f"<div class='ap-date'>{html.escape(day)}</div><div class='ap-grid'>{''.join(cards)}</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+    if len(rows) > limit:
+        st.button(f"⬇️ 더 보기 ({len(rows) - limit}장 남음)", key="allph_more", on_click=_all_photos_more)
+
+
+def open_all_photos_dialog() -> None:
+    dialog = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
+    if dialog is None:
+        st.warning("이 기능은 Streamlit 버전을 올려야 사용할 수 있습니다.")
+        return
+    title = "🖼️ 전체 사진 (모임 구분 없이 날짜순)"
+    try:
+        deco = dialog(title, width="large")
+    except TypeError:
+        deco = dialog(title)
+    deco(_all_photos_body)()
 
 
 def annual_card_html(photos: dict) -> str:
@@ -3008,6 +3090,9 @@ if meeting_names:
         saved_photos = load_photos(selected_meeting, date_str)
 
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
+        if st.button("🖼️ 전체 사진 보기 (모든 모임 · 날짜순)", key="allph_open"):
+            st.session_state["allph_n"] = ALL_PHOTOS_PAGE
+            open_all_photos_dialog()
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
