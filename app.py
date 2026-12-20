@@ -1293,7 +1293,7 @@ LIGHTBOX_JS = """
     var t = e.target && e.target.closest ? e.target.closest('img.mp-thumb') : null;
     if (!t) return;
     var inPh = !!t.closest('.ph-card');  // 모임 사진끼리 / 월간일정 사진끼리만 넘겨 보기
-    var scope = t.closest('[role="dialog"]') || doc;
+    var scope = t.closest('[role="dialog"]') || t.closest('[role="tabpanel"]') || doc;
     list = Array.prototype.slice.call(scope.querySelectorAll('img.mp-thumb')).filter(function (x) {
       return !!x.closest('.ph-card') === inPh;
     });
@@ -1395,7 +1395,7 @@ def _all_photos_more() -> None:
     st.session_state["allph_n"] = st.session_state.get("allph_n", ALL_PHOTOS_PAGE) + ALL_PHOTOS_PAGE
 
 
-def _all_photos_body() -> None:
+def render_all_photos() -> None:
     st.markdown(MP_CSS + PHOTO_CSS + ALL_PHOTOS_CSS, unsafe_allow_html=True)
     rows = load_all_photos()
     if not rows:
@@ -1423,18 +1423,6 @@ def _all_photos_body() -> None:
     if len(rows) > limit:
         st.button(f"⬇️ 더 보기 ({len(rows) - limit}장 남음)", key="allph_more", on_click=_all_photos_more)
 
-
-def open_all_photos_dialog() -> None:
-    dialog = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
-    if dialog is None:
-        st.warning("이 기능은 Streamlit 버전을 올려야 사용할 수 있습니다.")
-        return
-    title = "🖼️ 전체 사진 (모임 구분 없이 날짜순)"
-    try:
-        deco = dialog(title, width="large")
-    except TypeError:
-        deco = dialog(title)
-    deco(_all_photos_body)()
 
 
 def annual_card_html(photos: dict) -> str:
@@ -2992,8 +2980,8 @@ if meeting_names:
     st.markdown(f"#### 🌻 {selected_meeting} 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(
-        ["📝 출석", "📈 현황", "🎂 구원생일", "👥 인원", "📅 일정"]
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+        ["📝 출석", "📈 현황", "🎂 구원생일", "👥 인원", "📅 일정", "🖼️ 앨범"]
     )
     components.html(VIEW_BOOT_JS, height=0)  # 앱을 열면 마지막 저장 화면으로
     _pv = st.session_state.pop("_persist_view", None)
@@ -3090,9 +3078,6 @@ if meeting_names:
         saved_photos = load_photos(selected_meeting, date_str)
 
         photo_gen = st.session_state.get("photo_gen", 0)  # 저장 후 업로더를 비우기 위한 번호
-        if st.button("🖼️ 전체 사진 보기 (모든 모임 · 날짜순)", key="allph_open"):
-            st.session_state["allph_n"] = ALL_PHOTOS_PAGE
-            open_all_photos_dialog()
         with st.expander("📸 모임 사진 올리기 · 보기", expanded=bool(saved_photos) or bool(st.session_state.get("photo_open"))):
             components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
             st.markdown(MP_CSS + PHOTO_CSS, unsafe_allow_html=True)
@@ -3937,6 +3922,11 @@ if meeting_names:
         _open_slot = st.session_state.pop("sched_slot", None)
         if _open_slot is not None and _open_slot in SCHEDULE_SLOTS:
             open_slot_dialog(fy_pick, _open_slot)
+
+    with tab6:
+        components.html(LIGHTBOX_JS, height=0)  # 사진을 누르면 전체 화면으로 보기
+        st.subheader("🖼️ 앨범 (모든 모임 · 날짜순)")
+        render_all_photos()
 else:
     st.title("🌻 동행수첩")
     render_birthday_alerts(all_birthdays, alert_days=alert_window)
