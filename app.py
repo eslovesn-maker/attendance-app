@@ -1385,6 +1385,7 @@ ALL_PHOTOS_PAGE = 30
 ALL_PHOTOS_CSS = """
 <style>
 .ap-date { font-weight:700; color:#5C4A3A; margin:16px 0 6px; font-size:1rem; }
+.ap-meet { font-size:.82rem; color:#7A6A5B; margin:8px 0 4px; }
 .ap-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
 @media (max-width: 640px) { .ap-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -1411,14 +1412,17 @@ def render_all_photos() -> None:
     parts = []
     for d, items in groups.items():
         day = format_date_with_weekday(d) if d else "날짜 없음"
-        cards = []
+        parts.append(f"<div class='ap-date'>{html.escape(day)}</div>")
+        # 같은 모임의 사진은 같은 줄에: 모임마다 따로 격자를 만들어 줄을 나눕니다.
+        by_meeting: dict = {}
         for it in items:
-            meeting = str(it.get("meeting_name") or "")
-            label = html.escape(f"{day} · {meeting}", quote=True)
-            cards.append(
-                f"<figure class='ph-card'>{_mp_img(it['photo_url'], label)}<figcaption>{html.escape(meeting)}</figcaption></figure>"
-            )
-        parts.append(f"<div class='ap-date'>{html.escape(day)}</div><div class='ap-grid'>{''.join(cards)}</div>")
+            by_meeting.setdefault(str(it.get("meeting_name") or ""), []).append(it)
+        for meeting, m_items in by_meeting.items():
+            cards = []
+            for it in m_items:
+                label = html.escape(f"{day} · {meeting}", quote=True)
+                cards.append(f"<figure class='ph-card'>{_mp_img(it['photo_url'], label)}</figure>")
+            parts.append(f"<div class='ap-meet'>{html.escape(meeting)}</div><div class='ap-grid'>{''.join(cards)}</div>")
     st.markdown("".join(parts), unsafe_allow_html=True)
     if len(rows) > limit:
         st.button(f"⬇️ 더 보기 ({len(rows) - limit}장 남음)", key="allph_more", on_click=_all_photos_more)
